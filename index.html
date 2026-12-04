@@ -829,9 +829,11 @@ function attemptTackle(p, dt){
       state.restart = {active:true,type:'freekick',team:carrier.team,timer:0,pos:foulPos};
       state.passCooldown = 0;
       state.goalCooldown = 0.2;
+      state.shotCharging = false;
+      state.shotPower = 0;
       ball.position.set(foulPos.x, ballRadius, foulPos.z);
       setupRestartPositions();
-      showEvent('FOUL',1.0,'#ffcc88');
+      showEvent('FOUL - FREE KICK',1.0,'#ffcc88');
       state.lastTouch = p.team;
     }
   }
@@ -1027,6 +1029,8 @@ function takeRestart(action='pass'){
   if(!r.active) return false;
   const p = (r.team==='TUN' ? (state.controlled || fieldPlayerNearest('TUN', r.pos)) : fieldPlayerNearest('FRA', r.pos));
   if(!p) return false;
+  state.shotCharging = false;
+  state.shotPower = 0;
 
   if(r.team==='TUN' && action==='shoot'){
     const dir = new THREE.Vector3((Math.random()-0.5)*0.4,0,1).normalize();
