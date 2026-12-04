@@ -1,0 +1,1372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tunisia Winning the World Cup</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Teko:wght@400;600;700&family=Orbitron:wght@700&display=swap');
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{width:100%;height:100%;overflow:hidden;background:#0a1a0a;font-family:'Teko',sans-serif;color:#fff}
+  #c{display:block;width:100%;height:100%}
+  #hud{position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none}
+  .scoreboard{
+    position:absolute;top:18px;left:50%;transform:translateX(-50%);
+    display:flex;align-items:stretch;background:linear-gradient(180deg,#0b1f3a 0%,#09162a 100%);
+    border:2px solid #d4af37;border-radius:6px;overflow:hidden;
+    box-shadow:0 6px 24px rgba(0,0,0,.6);min-width:520px;
+  }
+  .team{padding:10px 22px;font-size:32px;font-weight:700;letter-spacing:2px;display:flex;align-items:center;gap:12px;min-width:170px}
+  .team.tun{background:linear-gradient(90deg,#c8102e,#a00d24);justify-content:flex-end}
+  .team.fra{background:linear-gradient(90deg,#0b2a6f,#163d8a);justify-content:flex-start}
+  .flag{width:36px;height:24px;border-radius:2px;border:1px solid rgba(255,255,255,.5);display:inline-block;overflow:hidden;flex-shrink:0}
+  .flag.tun{background:#e70013;padding:0}
+  .flag.tun svg{display:block;width:100%;height:100%}
+  .flag.fra{background:linear-gradient(90deg,#002395 0 33%,#fff 33% 66%,#ed2939 66%)}
+  .score{padding:8px 20px;font-size:42px;font-weight:700;background:#081220;color:#f5e6a3;min-width:120px;text-align:center;letter-spacing:6px;border-left:2px solid #d4af37;border-right:2px solid #d4af37;line-height:1.1}
+  .score .label{display:block;font-size:11px;letter-spacing:3px;color:#9fb3d1;font-family:'Orbitron',sans-serif;margin-bottom:2px}
+  .timer{position:absolute;top:92px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.65);padding:4px 18px;border-radius:4px;font-size:26px;letter-spacing:2px;border:1px solid rgba(212,175,55,.5);font-family:'Orbitron',sans-serif;color:#7fffb0}
+  .timer .half{color:#f5e6a3;font-size:14px;margin-left:8px;vertical-align:middle;font-family:'Teko',sans-serif;letter-spacing:2px}
+  .momentum-wrap{position:absolute;bottom:26px;left:50%;transform:translateX(-50%);width:360px;text-align:center}
+  .momentum-label{font-size:14px;letter-spacing:4px;color:#d7e7ff;margin-bottom:4px;font-family:'Orbitron',sans-serif;text-shadow:0 1px4px #000}
+  .momentum{height:14px;background:#11223a;border:1px solid #6f8fb8;border-radius:10px;overflow:hidden;position:relative}
+  .momentum .mid{position:absolute;left:50%;top:0;bottom:0;width:2px;background:#fff;opacity:.7;z-index:2}
+  .momentum .fill{position:absolute;top:0;bottom:0;left:0;width:50%;background:linear-gradient(90deg,#e70013,#ff6b6b);transition:width .4s}
+  .momentum .fillR{position:absolute;top:0;bottom:0;right:0;width:50%;background:linear-gradient(90deg,#6ba3ff,#1a4fbf);transition:width .4s}
+  .momentum-names{display:flex;justify-content:space-between;font-size:16px;margin-top:3px;color:#fff;letter-spacing:2px}
+  .controls{position:absolute;bottom:24px;left:24px;font-size:18px;line-height:1.5;color:#e6f2ff;text-shadow:0 2px 6px #000;background:rgba(0,0,0,.35);padding:10px 14px;border-radius:6px;border:1px solid rgba(255,255,255,.15)}
+  .controls span{color:#f5e6a3}
+  .event{position:absolute;top:150px;left:50%;transform:translateX(-50%);font-size:54px;font-weight:700;letter-spacing:3px;text-shadow:0 4px 18px rgba(0,0,0,.9);opacity:0;transition:opacity .4s;white-space:nowrap}
+  .event.show{opacity:1}
+  #varOverlay{
+    position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;
+    background:rgba(5,10,20,.55);backdrop-filter:blur(2px);
+  }
+  #varOverlay.show{display:flex}
+  .varBox{background:linear-gradient(180deg,#0d1a2e,#07101d);border:3px solid #00e5ff;border-radius:10px;padding:28px 50px;text-align:center;box-shadow:0 0 40px rgba(0,229,255,.35);min-width:520px}
+  .varTitle{font-family:'Orbitron',sans-serif;font-size:38px;color:#00e5ff;letter-spacing:6px;margin-bottom:10px}
+  .varSub{font-size:28px;color:#fff;letter-spacing:3px}
+  .varCheck{margin-top:16px;font-size:22px;color:#f5e6a3;letter-spacing:2px}
+  .varBar{margin:18px auto 0;width:80%;height:8px;background:#13243d;border-radius:8px;overflow:hidden}
+  .varBar i{display:block;height:100%;width:30%;background:linear-gradient(90deg,#00e5ff,#7fffb0);animation:varscan 1s linear infinite}
+  @keyframes varscan{0%{transform:translateX(-120%)}100%{transform:translateX(420%)}}
+  .varDecision{margin-top:16px;font-size:34px;font-weight:700;letter-spacing:4px;min-height:40px}
+  .varDecision.good{color:#7fffb0}
+  .varDecision.bad{color:#ff6b6b}
+  #overlay{position:fixed;inset:0;background:radial-gradient(ellipse at center,rgba(10,30,20,.55),rgba(0,0,0,.85));display:flex;align-items:center;justify-content:center;flex-direction:column;z-index:10;pointer-events:auto}
+  #overlay.hidden{display:none}
+  .title{font-size:82px;font-weight:700;letter-spacing:4px;color:#f5e6a3;text-shadow:0 6px 30px rgba(0,0,0,.8);text-align:center;line-height:.95}
+  .title small{display:block;font-size:34px;color:#fff;letter-spacing:8px;margin-top:10px;font-weight:400}
+  .sub{margin-top:26px;font-size:28px;color:#d7e7ff;letter-spacing:3px}
+  .btn{margin-top:28px;padding:14px 44px;font-family:'Teko',sans-serif;font-size:32px;letter-spacing:4px;background:linear-gradient(180deg,#d4af37,#a67c00);color:#111;border:none;border-radius:6px;cursor:pointer;pointer-events:auto;box-shadow:0 6px 20px rgba(0,0,0,.5)}
+  .btn:hover{filter:brightness(1.1);transform:translateY(-1px)}
+  .matchInfo{margin-top:18px;font-size:20px;color:#9fd7b5;letter-spacing:2px}
+  .trophy{font-size:90px;margin-bottom:10px;filter:drop-shadow(0 8px 20px rgba(212,175,55,.6))}
+  .finalScore{font-size:46px;color:#fff;margin-top:10px;letter-spacing:4px}
+  .note{position:absolute;top:150px;right:24px;font-size:16px;color:#cfe7ff;background:rgba(0,0,0,.35);padding:8px 12px;border-radius:6px;max-width:240px;line-height:1.4;text-align:right}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+  <div class="scoreboard">
+    <div class="team tun"><span>TUNISIA</span><span class="flag tun" aria-label="Tunisia">
+      <svg viewBox="0 0 60 40" xmlns="http://www.w3.org/2000/svg" role="img">
+        <rect width="60" height="40" fill="#E70013"/>
+        <circle cx="30" cy="20" r="10" fill="#FFFFFF"/>
+        <circle cx="32.5" cy="20" r="8" fill="#E70013"/>
+        <circle cx="30.5" cy="20" r="6.2" fill="#FFFFFF"/>
+        <g transform="translate(32.2,20) rotate(-18)">
+          <polygon fill="#E70013" points="0,-4.2 1.0,-1.3 4.0,-1.3 1.6,0.5 2.5,3.4 0,1.6 -2.5,3.4 -1.6,0.5 -4.0,-1.3 -1.0,-1.3"/>
+        </g>
+      </svg>
+    </span></div>
+    <div class="score"><span class="label">FIFA WORLD CUP FINAL</span><span id="scoreText">0 - 0</span></div>
+    <div class="team fra"><span class="flag fra"></span><span>FRANCE</span></div>
+  </div>
+  <div class="timer"><span id="timeText">88:00</span><span class="half" id="halfText">2ND HALF</span></div>
+  <div class="event" id="eventText"></div>
+  <div class="note" id="note">PES 2006-inspired simulation<br><span style="color:#f5e6a3">VAR + Momentum enabled</span></div>
+  <div class="momentum-wrap">
+    <div class="momentum-label">MOMENTUM</div>
+    <div class="momentum">
+      <div class="fill" id="momL"></div>
+      <div class="fillR" id="momR"></div>
+      <div class="mid"></div>
+    </div>
+    <div class="momentum-names"><span>TUN</span><span>FRA</span></div>
+  </div>
+  <div class="controls">
+    <span>WASD / Arrows</span> Move &nbsp; <span>J</span> Pass/Swap &nbsp; <span>K</span> Shoot<br>
+    <span>Shift</span> Sprint &nbsp; <span>R</span> Reset kick &nbsp; <span>Enter</span> Pause
+  </div>
+  <div id="varOverlay">
+    <div class="varBox">
+      <div class="varTitle">VAR REVIEW</div>
+      <div class="varSub" id="varReason">Checking possible goal...</div>
+      <div class="varBar"><i></i></div>
+      <div class="varCheck" id="varCheck">Reviewing foul play / offside / ball position</div>
+      <div class="varDecision" id="varDecision"></div>
+    </div>
+  </div>
+</div>
+<div id="overlay">
+  <div class="trophy">🏆</div>
+  <div class="title">TUNISIA WINNING<br>THE WORLD CUP<small>TUNISIA vs FRANCE</small></div>
+  <div class="sub">A PES 2006-inspired WebGL moment</div>
+  <div class="matchInfo">Berlin Final • 88' Drama • VAR & Momentum Technology</div>
+  <button class="btn" id="startBtn">KICK OFF</button>
+  <div class="matchInfo" style="margin-top:14px;font-size:17px;color:#b9d3ea">Move: WASD/Arrows • Pass: J • Shoot: K • Sprint: Shift</div>
+</div>
+<script type="module">
+import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x7ec8ff);
+scene.fog = new THREE.Fog(0x7ec8ff, 60, 220);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth/innerHeight, 0.1, 500);
+camera.position.set(-18, 28, 38);
+
+const amb = new THREE.AmbientLight(0xffffff, 0.75);
+scene.add(amb);
+const sun = new THREE.DirectionalLight(0xfff3d6, 1.25);
+sun.position.set(30, 60, 20);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048,2048);
+sun.shadow.camera.left=-60; sun.shadow.camera.right=60; sun.shadow.camera.top=60; sun.shadow.camera.bottom=-60;
+sun.shadow.camera.far=180;
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0xbad6ff, 0.35);
+fill.position.set(-40,30,-30);
+scene.add(fill);
+
+// Stadium ground
+const groundGeo = new THREE.PlaneGeometry(260, 200);
+const groundMat = new THREE.MeshLambertMaterial({color:0x2a6b2a});
+const ground = new THREE.Mesh(groundGeo, groundMat);
+ground.rotation.x = -Math.PI/2;
+ground.position.y = -0.05;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// Pitch
+const PITCH_W = 68;
+const PITCH_L = 105;
+const pitch = new THREE.Group();
+scene.add(pitch);
+
+function stripe(z, w, l, color){
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w,l), new THREE.MeshLambertMaterial({color}));
+  m.rotation.x = -Math.PI/2;
+  m.position.z = z;
+  m.position.y = 0.001;
+  m.receiveShadow = true;
+  pitch.add(m);
+}
+for(let i=0;i<10;i++){
+  stripe(-PITCH_L/2 + (i+0.5)*(PITCH_L/10), PITCH_W, PITCH_L/10, i%2===0?0x2f8a3a:0x2a7e35);
+}
+
+// Lines
+function line(x1,z1,x2,z2,th=0.18){
+  const dx=x2-x1, dz=z2-z1;
+  const len=Math.hypot(dx,dz);
+  const geo = new THREE.PlaneGeometry(len, th);
+  const mat = new THREE.MeshBasicMaterial({color:0xffffff});
+  const m = new THREE.Mesh(geo, mat);
+  m.rotation.x = -Math.PI/2;
+  m.rotation.z = -Math.atan2(dz,dx);
+  m.position.set((x1+x2)/2, 0.02, (z1+z2)/2);
+  pitch.add(m);
+}
+function rect(cx,cz,w,l,th=0.18){
+  line(cx-w/2,cz-l/2,cx+w/2,cz-l/2,th);
+  line(cx+w/2,cz-l/2,cx+w/2,cz+l/2,th);
+  line(cx+w/2,cz+l/2,cx-w/2,cz+l/2,th);
+  line(cx-w/2,cz+l/2,cx-w/2,cz-l/2,th);
+}
+rect(0,0,PITCH_W,PITCH_L);
+line(-PITCH_W/2,0,PITCH_W/2,0);
+// center circle
+const ringGeo = new THREE.RingGeometry(9.15-0.12, 9.15+0.12, 64);
+const ringMat = new THREE.MeshBasicMaterial({color:0xffffff, side:THREE.DoubleSide});
+const ring = new THREE.Mesh(ringGeo, ringMat);
+ring.rotation.x = -Math.PI/2; ring.position.y=0.02; pitch.add(ring);
+const centerDot = new THREE.Mesh(new THREE.CircleGeometry(0.35,24), new THREE.MeshBasicMaterial({color:0xffffff}));
+centerDot.rotation.x=-Math.PI/2; centerDot.position.y=0.02; pitch.add(centerDot);
+// penalty areas
+const boxW=40.32, boxD=16.5, sixW=18.32, sixD=5.5;
+rect(0,-PITCH_L/2+boxD/2, boxW, boxD);
+rect(0, PITCH_L/2-boxD/2, boxW, boxD);
+rect(0,-PITCH_L/2+sixD/2, sixW, sixD);
+rect(0, PITCH_L/2-sixD/2, sixW, sixD);
+// penalty spots
+[-PITCH_L/2+11, PITCH_L/2-11].forEach(z=>{
+  const s=new THREE.Mesh(new THREE.CircleGeometry(0.28,20), new THREE.MeshBasicMaterial({color:0xffffff}));
+  s.rotation.x=-Math.PI/2; s.position.set(0,0.02,z); pitch.add(s);
+});
+// arcs
+function penaltyArc(z, dir){
+  const arc = new THREE.ArcCurve(0,z,9.15, dir===1?Math.PI*0.18:Math.PI*1.18, dir===1?Math.PI*0.82:Math.PI*1.82, false);
+  const pts = arc.getPoints(40);
+  for(let i=0;i<pts.length-1;i++) line(pts[i].x, pts[i].y, pts[i+1].x, pts[i+1].y, 0.16);
+}
+penaltyArc(-PITCH_L/2+11, 1);
+penaltyArc(PITCH_L/2-11, -1);
+
+// Goals
+function createGoal(z, facing){
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({color:0xffffff, roughness:0.3, metalness:0.2});
+  const postGeo = new THREE.CylinderGeometry(0.12,0.12,2.44,12);
+  const barGeo = new THREE.CylinderGeometry(0.12,0.12,7.32,12);
+  const left = new THREE.Mesh(postGeo, mat); left.position.set(-3.66,1.22,0); left.castShadow=true;
+  const right = new THREE.Mesh(postGeo, mat); right.position.set(3.66,1.22,0); right.castShadow=true;
+  const bar = new THREE.Mesh(barGeo, mat); bar.rotation.z=Math.PI/2; bar.position.set(0,2.44,0);
+  g.add(left,right,bar);
+  // net
+  const netMat = new THREE.MeshBasicMaterial({color:0xffffff, wireframe:true, transparent:true, opacity:0.35});
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(7.32,2.44,14,6), netMat);
+  back.position.set(0,1.22,facing*1.8); g.add(back);
+  const sideGeo = new THREE.PlaneGeometry(1.8,2.44,4,6);
+  const sl = new THREE.Mesh(sideGeo, netMat); sl.position.set(-3.66,1.22,facing*0.9); sl.rotation.y=Math.PI/2; g.add(sl);
+  const sr = new THREE.Mesh(sideGeo, netMat); sr.position.set(3.66,1.22,facing*0.9); sr.rotation.y=Math.PI/2; g.add(sr);
+  const top = new THREE.Mesh(new THREE.PlaneGeometry(7.32,1.8,14,4), netMat);
+  top.position.set(0,2.44,facing*0.9); top.rotation.x=Math.PI/2; g.add(top);
+  g.position.set(0,0,z);
+  scene.add(g);
+  return g;
+}
+createGoal(-PITCH_L/2, -1);
+createGoal(PITCH_L/2, 1);
+
+// Stadium stands (simple)
+function createStand(x,z,rotY,w=60,h=10,d=18,steps=8){
+  const g = new THREE.Group();
+  for(let i=0;i<steps;i++){
+    const geo = new THREE.BoxGeometry(w, 0.6, d/steps);
+    const shade = 0.25 + (i%2)*0.05;
+    const mat = new THREE.MeshLambertMaterial({color:new THREE.Color(shade, shade*0.8, shade*0.9)});
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(0, 0.3 + i* (h/steps), -d/2 + (i+0.5)*(d/steps));
+    m.receiveShadow=true; m.castShadow=true;
+    g.add(m);
+    // crowd dots
+    if(i>1 && Math.random()>0.1){
+      const crowdGeo = new THREE.BoxGeometry(w*0.95, 0.5, d/steps*0.4);
+      const colors = [0xe70013,0xffffff,0x1a4fbf,0xffd966,0x2a7e35,0x333333];
+      const cmat = new THREE.MeshLambertMaterial({color: colors[Math.floor(Math.random()*colors.length)]});
+      const c = new THREE.Mesh(crowdGeo, cmat);
+      c.position.set(0, 0.8 + i*(h/steps), -d/2 + (i+0.5)*(d/steps));
+      g.add(c);
+    }
+  }
+  // roof
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(w+2,0.4,d+2), new THREE.MeshLambertMaterial({color:0x445566}));
+  roof.position.set(0,h+1,-1);
+  roof.rotation.x = -0.15;
+  g.add(roof);
+  g.position.set(x,0,z);
+  g.rotation.y = rotY;
+  scene.add(g);
+}
+createStand(0, -PITCH_L/2-18, 0, 90, 12, 20, 10);
+createStand(0,  PITCH_L/2+18, Math.PI, 90, 12, 20, 10);
+createStand(-PITCH_W/2-18, 0, Math.PI/2, 120, 10, 18, 8);
+createStand( PITCH_W/2+18, 0, -Math.PI/2, 120, 10, 18, 8);
+
+// Floodlights
+function floodlight(x,z){
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.35,0.5,28,10), new THREE.MeshLambertMaterial({color:0xcccccc}));
+  pole.position.set(x,14,z); pole.castShadow=true; scene.add(pole);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(4,1.5,2), new THREE.MeshLambertMaterial({color:0xeeeeee}));
+  head.position.set(x,28,z); scene.add(head);
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(3.5,1.1), new THREE.MeshBasicMaterial({color:0xffffee}));
+  panel.position.set(x,28,z + (z<0?1.05:-1.05));
+  if(z>0) panel.rotation.y=Math.PI;
+  scene.add(panel);
+  const spot = new THREE.SpotLight(0xfff8dd, 0.6, 180, Math.PI/4, 0.4, 1);
+  spot.position.set(x,28,z);
+  spot.target.position.set(0,0,0);
+  scene.add(spot); scene.add(spot.target);
+}
+[[-55,-75],[55,-75],[-55,75],[55,75]].forEach(([x,z])=>floodlight(x,z));
+
+// Ball
+const ballRadius = 0.35;
+const ballGeo = new THREE.SphereGeometry(ballRadius, 24, 24);
+const ballMat = new THREE.MeshStandardMaterial({color:0xffffff, roughness:0.4, metalness:0.1});
+const ball = new THREE.Mesh(ballGeo, ballMat);
+ball.castShadow = true;
+ball.position.set(0, ballRadius, 0);
+scene.add(ball);
+// ball markings (simple pentagon-ish ring)
+const ballBand = new THREE.Mesh(new THREE.TorusGeometry(0.26,0.06,8,18), new THREE.MeshStandardMaterial({color:0x222222}));
+ballBand.rotation.x = Math.PI/2;
+ball.add(ballBand);
+const ballBand2 = ballBand.clone(); ballBand2.rotation.y = Math.PI/2; ball.add(ballBand2);
+
+const ballShadow = new THREE.Mesh(new THREE.CircleGeometry(ballRadius*1.1,20), new THREE.MeshBasicMaterial({color:0x000000, transparent:true, opacity:0.25}));
+ballShadow.rotation.x = -Math.PI/2;
+ballShadow.position.y = 0.015;
+scene.add(ballShadow);
+
+// Players
+const players = [];
+function makePlayer(opts){
+  const g = new THREE.Group();
+  const jerseyColor = opts.team==='TUN' ? 0xe70013 : 0x1a3f9f;
+  const shortColor = opts.team==='TUN' ? 0xffffff : 0xffffff;
+  const sockColor = opts.team==='TUN' ? 0xe70013 : 0x1a3f9f;
+  const skin = 0xd8a06a;
+  // legs
+  const legGeo = new THREE.CylinderGeometry(0.16,0.13,0.7,10);
+  const shortGeo = new THREE.CylinderGeometry(0.2,0.17,0.45,10);
+  const sockGeo = new THREE.CylinderGeometry(0.14,0.12,0.45,10);
+  for(const side of [-1,1]){
+    const leg = new THREE.Mesh(legGeo, new THREE.MeshLambertMaterial({color:skin}));
+    leg.position.set(side*0.16,0.35,0); leg.castShadow=true; g.add(leg);
+    const sock = new THREE.Mesh(sockGeo, new THREE.MeshLambertMaterial({color:sockColor}));
+    sock.position.set(side*0.16,0.55,0); g.add(sock);
+    const sh = new THREE.Mesh(shortGeo, new THREE.MeshLambertMaterial({color:shortColor}));
+    sh.position.set(side*0.16,0.9,0); g.add(sh);
+  }
+  // torso
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.7,0.85,0.35), new THREE.MeshLambertMaterial({color:jerseyColor}));
+  torso.position.y = 1.35; torso.castShadow=true; g.add(torso);
+  // arms
+  for(const side of [-1,1]){
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.1,0.09,0.7,8), new THREE.MeshLambertMaterial({color:jerseyColor}));
+    arm.position.set(side*0.45,1.3,0); arm.rotation.z = side*0.25; g.add(arm);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.1,8,8), new THREE.MeshLambertMaterial({color:skin}));
+    hand.position.set(side*0.55,0.98,0); g.add(hand);
+  }
+  // head
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.26,14,14), new THREE.MeshLambertMaterial({color:skin}));
+  head.position.y = 1.95; head.castShadow=true; g.add(head);
+  // hair
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.27,14,10,0,Math.PI*2,0,Math.PI/2), new THREE.MeshLambertMaterial({color:0x1a1208}));
+  hair.position.y = 2.0; g.add(hair);
+  // number on back (simple plane)
+  // GK color
+  if(opts.gk){
+    torso.material.color.setHex(opts.team==='TUN'?0x7cff6b:0xffd966);
+  }
+  // selection ring
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.55,0.68,32), new THREE.MeshBasicMaterial({color:0xffff00, side:THREE.DoubleSide, transparent:true, opacity:0.9}));
+  ring.rotation.x = -Math.PI/2;
+  ring.position.y = 0.03;
+  ring.visible = false;
+  g.add(ring);
+
+  g.position.set(opts.x,0,opts.z);
+  scene.add(g);
+  return {
+    mesh:g, ring,
+    team: opts.team,
+    gk: !!opts.gk,
+    home: new THREE.Vector3(opts.x,0,opts.z),
+    pos: g.position,
+    vel: new THREE.Vector3(),
+    speed: opts.gk? 7.2 : 8.8,
+    radius: 0.45,
+    controlled: false,
+    name: opts.name || ''
+  };
+}
+
+function setupTeams(){
+  // clear old
+  players.forEach(p=>scene.remove(p.mesh));
+  players.length=0;
+  // Tunisia (attacking toward +Z goal, defending -Z) - red
+  const tun = [
+    {x:0,z:-46,gk:true,name:'Dahmen'},
+    {x:-18,z:-34,name:'Meriah'},{x:-6,z:-36,name:'Talbi'},{x:6,z:-36,name:'Bronn'},{x:18,z:-34,name:'Abdi'},
+    {x:-10,z:-22,name:'Skhiri'},{x:0,z:-18,name:'Laidouni'},{x:10,z:-22,name:'BenRomdhane'},
+    {x:-16,z:-8,name:'Slimane'},{x:0,z:-4,name:'Jaziri'},{x:16,z:-8,name:'Msakni'},
+  ];
+  tun.forEach(p=>players.push(makePlayer({...p, team:'TUN'})));
+  // France (attacking toward -Z goal, defending +Z) - blue
+  const fra = [
+    {x:0,z:46,gk:true,name:'Maignan'},
+    {x:-18,z:34,name:'Kounde'},{x:-6,z:36,name:'Konate'},{x:6,z:36,name:'Saliba'},{x:18,z:34,name:'T.Hernandez'},
+    {x:-8,z:24,name:'Tchouameni'},{x:8,z:24,name:'Rabiot'},
+    {x:-18,z:14,name:'Dembele'},{x:0,z:16,name:'Griezmann'},{x:18,z:14,name:'Mbappe'},
+    {x:0,z:6,name:'Giroud'},
+  ];
+  fra.forEach(p=>players.push(makePlayer({...p, team:'FRA'})));
+}
+setupTeams();
+
+function getTeam(team){ return players.filter(p=>p.team===team); }
+function getGK(team){ return players.find(p=>p.team===team && p.gk); }
+function fieldPlayerNearest(team, point){
+  let best=null,bd=1e9;
+  for(const p of players){
+    if(p.team!==team || p.gk) continue;
+    const d = p.pos.distanceTo(point);
+    if(d<bd){bd=d; best=p;}
+  }
+  return best;
+}
+
+// Game state
+const state = {
+  running: false,
+  paused: false,
+  time: 88*60, // seconds, start at 88:00
+  half: 2,
+  scoreTun: 0,
+  scoreFra: 0,
+  lastTouch: 'TUN',
+  controlled: null,
+  kickoffTeam: 'TUN',
+  ball: { vel: new THREE.Vector3(0,0,0), onGround: true },
+  messageTimer: 0,
+  var: { active:false, timer:0, phase:'idle', pendingGoal:null },
+  momentum: 0.55, // 0..1 toward Tunisia
+  goalCooldown: 0,
+  gameOver: false,
+  shotPower: 0,
+  shotCharging: false,
+  passCooldown: 0,
+  resetCooldown: 0,
+  // dramatic script: ensure Tunisia can score a winner late
+  scriptedWinner: false,
+  timeScale: 2.2,
+};
+
+const keys = {};
+window.addEventListener('keydown', (e)=>{
+  keys[e.key.toLowerCase()] = true;
+  if(e.key === 'Enter'){ togglePause(); }
+  if(e.key.toLowerCase()==='r') resetKickoff(state.lastScoredAgainst || (Math.random()>0.5?'TUN':'FRA'));
+  if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(e.key.toLowerCase())) e.preventDefault();
+});
+window.addEventListener('keyup', (e)=>{ keys[e.key.toLowerCase()] = false; });
+
+function togglePause(){
+  if(!state.running || state.gameOver) return;
+  state.paused = !state.paused;
+  showEvent(state.paused ? 'PAUSED' : '', state.paused ? 9999 : 0.1);
+}
+
+const scoreText = document.getElementById('scoreText');
+const timeText = document.getElementById('timeText');
+const halfText = document.getElementById('halfText');
+const eventText = document.getElementById('eventText');
+const varOverlay = document.getElementById('varOverlay');
+const varReason = document.getElementById('varReason');
+const varDecision = document.getElementById('varDecision');
+const varCheck = document.getElementById('varCheck');
+const momL = document.getElementById('momL');
+const momR = document.getElementById('momR');
+const overlay = document.getElementById('overlay');
+const startBtn = document.getElementById('startBtn');
+
+function updateHUD(){
+  scoreText.textContent = `${state.scoreTun} - ${state.scoreFra}`;
+  const m = Math.floor(state.time/60);
+  const s = Math.floor(state.time%60);
+  timeText.textContent = `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+  halfText.textContent = state.half===1 ? '1ST HALF' : '2ND HALF';
+  const tunPct = Math.round(state.momentum*100);
+  momL.style.width = tunPct + '%';
+  momR.style.width = (100-tunPct) + '%';
+}
+
+let eventTimeout = null;
+function showEvent(msg, secs=1.8, color='#fff'){
+  eventText.textContent = msg;
+  eventText.style.color = color;
+  eventText.classList.toggle('show', !!msg);
+  if(eventTimeout) clearTimeout(eventTimeout);
+  if(msg && secs<999){
+    eventTimeout = setTimeout(()=>{ if(eventText.textContent===msg) eventText.classList.remove('show'); }, secs*1000);
+  }
+}
+
+function setControlled(player){
+  if(state.controlled) { state.controlled.ring.visible = false; state.controlled.controlled = false; }
+  state.controlled = player;
+  if(player){ player.ring.visible = true; player.controlled = true; }
+}
+function selectNearestTunisia(){
+  const p = fieldPlayerNearest('TUN', ball.position);
+  setControlled(p);
+}
+
+function resetPositions(){
+  setupTeams();
+  selectNearestTunisia();
+}
+
+function resetKickoff(teamConceded){
+  // teamConceded kicks off
+  resetPositions();
+  ball.position.set(0, ballRadius, 0);
+  state.ball.vel.set(0,0,0);
+  state.goalCooldown = 1.0;
+  state.passCooldown = 0;
+  state.var.active=false; varOverlay.classList.remove('show');
+  const kickoffTeam = teamConceded === 'TUN' ? 'FRA' : 'TUN';
+  state.kickoffTeam = kickoffTeam;
+  // place a player on ball
+  const taker = fieldPlayerNearest(kickoffTeam, new THREE.Vector3(0,0,0));
+  taker.pos.set(0,0, kickoffTeam==='TUN' ? -1.5 : 1.5);
+  if(kickoffTeam==='TUN') setControlled(taker);
+  else {
+    // give Tunisia nearest
+    selectNearestTunisia();
+    // auto kickoff by France after short delay
+    setTimeout(()=>{
+      if(state.running && !state.var.active && !state.gameOver){
+        const dir = kickoffTeam==='TUN' ? 1 : -1;
+        state.ball.vel.set((Math.random()-0.5)*2,0, dir*6);
+        state.lastTouch = kickoffTeam;
+      }
+    }, 700);
+  }
+  showEvent('KICK OFF', 1.2, '#f5e6a3');
+}
+
+function clamp(v,min,max){ return Math.max(min, Math.min(max, v)); }
+function dist2D(a,b){ return Math.hypot(a.x-b.x, a.z-b.z); }
+
+function playerInput(dt){
+  if(!state.controlled || state.var.active || state.gameOver) return;
+  const p = state.controlled;
+  let dx=0,dz=0;
+  if(keys['arrowleft']||keys['a']) dx -= 1;
+  if(keys['arrowright']||keys['d']) dx += 1;
+  if(keys['arrowup']||keys['w']) dz -= 1;
+  if(keys['arrowdown']||keys['s']) dz += 1;
+  const len = Math.hypot(dx,dz) || 1;
+  dx/=len; dz/=len;
+  const sprint = keys['shift'] ? 1.75 : 1.0;
+  const sp = p.speed * sprint * 1.45;
+  p.vel.x = dx * sp;
+  p.vel.z = dz * sp;
+  p.pos.x += p.vel.x * dt;
+  p.pos.z += p.vel.z * dt;
+  p.pos.x = clamp(p.pos.x, -PITCH_W/2+0.8, PITCH_W/2-0.8);
+  p.pos.z = clamp(p.pos.z, -PITCH_L/2+0.8, PITCH_L/2-0.8);
+
+  // face move/ball
+  if(Math.hypot(dx,dz)>0.01) p.mesh.rotation.y = Math.atan2(dx,dz);
+  else p.mesh.rotation.y = Math.atan2(ball.position.x - p.pos.x, ball.position.z - p.pos.z);
+
+  // Shoot (K)
+  if(keys['k']){
+    state.shotCharging = true;
+    state.shotPower = Math.min(1, state.shotPower + dt*0.9);
+  } else {
+    if(state.shotCharging){
+      attemptShoot(p, state.shotPower);
+      state.shotCharging = false;
+      state.shotPower = 0;
+    }
+  }
+  // Pass / switch (J)
+  if(keys['j'] && state.passCooldown<=0){
+    attemptPassOrSwitch(p);
+    state.passCooldown = 0.25;
+  }
+}
+
+function hasBall(p, reach=1.1){
+  return dist2D(p.pos, ball.position) < (p.radius + ballRadius + reach) && ball.position.y < 1.2;
+}
+
+function attemptPassOrSwitch(p){
+  if(state.var.active || state.gameOver) return;
+  if(hasBall(p,1.0)){
+    // pass to best teammate ahead
+    const mates = getTeam('TUN').filter(m=>m!==p && !m.gk);
+    let best=null, bestScore=-1e9;
+    for(const m of mates){
+      const forward = (m.pos.z - p.pos.z); // prefer forward toward +Z (France goal)
+      const d = dist2D(p.pos, m.pos);
+      const space = spaceAround(m);
+      const score = forward*1.2 - Math.abs(m.pos.x - p.pos.x)*0.3 - d*0.15 + space*2.0;
+      if(score>bestScore){bestScore=score; best=m;}
+    }
+    if(best){
+      const dir = new THREE.Vector3(best.pos.x - ball.position.x, 0, best.pos.z - ball.position.z);
+      const d = dir.length() || 1; dir.normalize();
+      const power = clamp(d*1.2 + 10, 10, 26);
+      state.ball.vel.copy(dir.multiplyScalar(power));
+      state.ball.vel.y = clamp(d*0.06, 0.4, 1.8);
+      state.lastTouch = 'TUN';
+      state.passCooldown = 0.18;
+      showEvent('PASS', 0.5, '#ffe08a');
+      // switch control to receiver shortly
+      setTimeout(()=>{ if(state.running && !state.var.active) setControlled(best); }, 120);
+    }
+  } else {
+    // switch to nearest to ball
+    selectNearestTunisia();
+  }
+}
+
+function spaceAround(player){
+  let pressure=0;
+  for(const o of players){
+    if(o.team===player.team) continue;
+    const d = dist2D(o.pos, player.pos);
+    if(d<8) pressure += (8-d);
+  }
+  return -pressure;
+}
+
+function attemptShoot(p, power01){
+  if(!hasBall(p,1.2) || state.var.active || state.gameOver) return;
+  const goal = new THREE.Vector3(0,0,PITCH_L/2); // France goal (Tunisia attacks +Z)
+  const dir = new THREE.Vector3(goal.x - ball.position.x, 0, goal.z - ball.position.z).normalize();
+  // add a bit of player influence
+  const side = clamp((p.pos.x) * -0.01, -0.2, 0.2);
+  dir.x = clamp(dir.x + side + (Math.random()-0.5)*0.06, -0.6, 0.6);
+  dir.normalize();
+  const power = 18 + power01*18;
+  state.ball.vel.copy(dir.multiplyScalar(power));
+  state.ball.vel.y = 1.2 + power01*4.0;
+  state.lastTouch = 'TUN';
+  state.goalCooldown = 0.2;
+  showEvent(power01>0.65 ? 'POWER SHOT!' : 'SHOT!', 0.8, '#ffef9a');
+  // increase drama momentum
+  state.momentum = clamp(state.momentum + 0.06, 0, 1);
+}
+
+function updateBall(dt){
+  // integrate
+  ball.position.x += state.ball.vel.x * dt;
+  ball.position.y += state.ball.vel.y * dt;
+  ball.position.z += state.ball.vel.z * dt;
+
+  // gravity
+  if(ball.position.y > ballRadius || state.ball.vel.y > 0){
+    state.ball.vel.y -= 22 * dt;
+  }
+  // ground
+  if(ball.position.y <= ballRadius){
+    ball.position.y = ballRadius;
+    if(state.ball.vel.y < 0) state.ball.vel.y *= -0.35;
+    // rolling friction
+    state.ball.vel.x *= Math.pow(0.975, dt*60);
+    state.ball.vel.z *= Math.pow(0.975, dt*60);
+    if(Math.abs(state.ball.vel.y) < 0.2) state.ball.vel.y = 0;
+    if(state.ball.vel.length() < 0.05){ state.ball.vel.set(0,0,0); }
+  }
+  // air drag
+  state.ball.vel.x *= Math.pow(0.992, dt*60);
+  state.ball.vel.z *= Math.pow(0.992, dt*60);
+
+  // boundaries (keep in play except goals)
+  const maxX = PITCH_W/2 - 0.4;
+  const maxZ = PITCH_L/2 - 0.4;
+  // goal mouth check
+  const inMouthX = Math.abs(ball.position.x) < 3.66 - ballRadius*0.5;
+  const inMouthY = ball.position.y < 2.44 - ballRadius*0.3;
+  if(Math.abs(ball.position.z) > maxZ){
+    if(inMouthX && inMouthY){
+      // possible goal, let it go slightly in then detect
+    } else {
+      ball.position.z = clamp(ball.position.z, -maxZ, maxZ);
+      state.ball.vel.z *= -0.6;
+    }
+  }
+  if(Math.abs(ball.position.x) > maxX){
+    ball.position.x = clamp(ball.position.x, -maxX, maxX);
+    state.ball.vel.x *= -0.6;
+  }
+
+  // spin/visual
+  ball.rotation.x += state.ball.vel.z * dt * 0.8;
+  ball.rotation.z -= state.ball.vel.x * dt * 0.8;
+
+  // shadow
+  ballShadow.position.x = ball.position.x;
+  ballShadow.position.z = ball.position.z;
+  const h = Math.max(0, ball.position.y - ballRadius);
+  const s = 1 + h*0.25;
+  ballShadow.scale.set(s,s,s);
+  ballShadow.material.opacity = clamp(0.28 - h*0.03, 0.05, 0.28);
+}
+
+function updateAI(dt){
+  if(state.var.active || state.gameOver) return;
+  for(const p of players){
+    if(p === state.controlled) continue;
+    const isTun = p.team==='TUN';
+    const defZ = isTun ? -PITCH_L/2 : PITCH_L/2; // own goal direction
+    const attZDir = isTun ? 1 : -1; // direction to attack
+    let target = new THREE.Vector3(p.home.x,0,p.home.z);
+    const ballDist = dist2D(p.pos, ball.position);
+    const teamHasBall = state.lastTouch === p.team && state.ball.vel.length() < 14;
+    const ballOwner = closestPlayerToBall();
+    const weOwnBall = ballOwner && ballOwner.team === p.team;
+
+    if(p.gk){
+      // goalkeeper behavior
+      const goalX = 0;
+      const goalZ = isTun ? -PITCH_L/2 + 1.5 : PITCH_L/2 - 1.5;
+      target.x = clamp(ball.position.x * 0.35, -4.5, 4.5);
+      target.z = goalZ + clamp((ball.position.z - goalZ) * 0.08, -1.2, 1.2);
+      // rush out if close
+      if(ballDist < 10 && ((isTun && ball.position.z < -PITCH_L/2+18) || (!isTun && ball.position.z > PITCH_L/2-18))){
+        target.x = clamp(ball.position.x, -6, 6);
+        target.z = clamp(ball.position.z, isTun?-PITCH_L/2+0.8:-PITCH_L/2+0.8, isTun?PITCH_L/2-0.8:PITCH_L/2-1.0);
+        if(!isTun) target.z = clamp(ball.position.z, PITCH_L/2-16, PITCH_L/2-0.8);
+        if(isTun) target.z = clamp(ball.position.z, -PITCH_L/2+0.8, -PITCH_L/2+16);
+      }
+      moveToward(p, target, dt, p.speed*0.9);
+      tryGoalkeeperSave(p);
+      continue;
+    }
+
+    // Determine press/chase
+    const isChaser = (ballOwner === p) || (!weOwnBall && p === closestToBallOnTeam(p.team));
+    const support = !isChaser && ballDist < 25;
+
+    if(isChaser){
+      // chase ball, but with some PES-like imperfection
+      target.set(ball.position.x,0,ball.position.z);
+      // if on France and in danger, be aggressive
+      if(!isTun && ball.position.z > 10) { /* press */ }
+      // Tunisia late-game momentum makes them sharper
+      const aggression = isTun ? (0.9 + state.momentum*0.25) : (0.95 + (1-state.momentum)*0.15);
+      moveToward(p, target, dt, p.speed*aggression);
+      if(hasBall(p,0.9)) {
+        aiOnBall(p, dt);
+      }
+    } else {
+      // shape / support
+      const home = p.home;
+      const shiftX = clamp(ball.position.x * 0.25, -10, 10);
+      const shiftZ = clamp((ball.position.z) * 0.18, -18, 18);
+      target.x = home.x + shiftX;
+      target.z = home.z + shiftZ;
+      // defenders hold line a bit
+      if(home.z < -20 && isTun) target.z = Math.min(target.z, -10 + ball.position.z*0.2);
+      if(home.z > 20 && !isTun) target.z = Math.max(target.z, 10 + ball.position.z*0.2);
+      // attackers make runs
+      if((isTun && home.z > -15) || (!isTun && home.z < 15)){
+        if(weOwnBall){
+          target.z += attZDir * 6;
+          target.x += Math.sin((state.time*0.7 + p.home.x))*3;
+        }
+      }
+      // keep within pitch
+      target.x = clamp(target.x, -PITCH_W/2+2, PITCH_W/2-2);
+      target.z = clamp(target.z, -PITCH_L/2+2, PITCH_L/2-2);
+      moveToward(p, target, dt, p.speed*0.82);
+    }
+
+    // simple separation
+    separate(p);
+  }
+}
+
+function moveToward(p, target, dt, speed){
+  const dx = target.x - p.pos.x;
+  const dz = target.z - p.pos.z;
+  const d = Math.hypot(dx,dz);
+  if(d < 0.2) return;
+  const step = Math.min(d, speed*dt*1.35);
+  p.pos.x += (dx/d)*step;
+  p.pos.z += (dz/d)*step;
+  p.mesh.rotation.y = Math.atan2(dx,dz);
+}
+
+function closestPlayerToBall(){
+  let best=null,bd=1e9;
+  for(const p of players){
+    const d = dist2D(p.pos, ball.position);
+    if(d<bd){bd=d; best=p;}
+  }
+  return best;
+}
+function closestToBallOnTeam(team){
+  let best=null,bd=1e9;
+  for(const p of players){
+    if(p.team!==team || p.gk) continue;
+    const d = dist2D(p.pos, ball.position);
+    if(d<bd){bd=d; best=p;}
+  }
+  return best;
+}
+
+function separate(p){
+  for(const o of players){
+    if(o===p) continue;
+    const dx = p.pos.x - o.pos.x;
+    const dz = p.pos.z - o.pos.z;
+    const d = Math.hypot(dx,dz);
+    const minD = 0.9;
+    if(d>0 && d<minD){
+      const push = (minD-d)*0.5;
+      p.pos.x += (dx/d)*push;
+      p.pos.z += (dz/d)*push;
+    }
+  }
+}
+
+function aiOnBall(p, dt){
+  if(state.passCooldown>0) return;
+  const isTun = p.team==='TUN';
+  const goalZ = isTun ? PITCH_L/2 : -PITCH_L/2;
+  const toGoal = new THREE.Vector3(0 - p.pos.x, 0, goalZ - p.pos.z);
+  const distGoal = toGoal.length();
+  toGoal.normalize();
+
+  // If controlled by human and it's Tunisia, don't auto-act
+  if(isTun && p===state.controlled) return;
+
+  // Shooting chance
+  const canShoot = (isTun ? p.pos.z > 28 : p.pos.z < -28) && distGoal < 28 && Math.abs(p.pos.x) < 22;
+  if(canShoot && Math.random() < (isTun ? 0.018 : 0.012)){
+    // France should miss more late if Tunisia momentum high; Tunisia more clinical in drama moment
+    const quality = isTun ? (0.55 + state.momentum*0.35) : (0.6 - state.momentum*0.2);
+    const aimX = (Math.random()-0.5) * (isTun ? 2.2 : 3.2);
+    const power = 14 + Math.random()*8;
+    const dir = new THREE.Vector3((aimX - ball.position.x)*0.03 + toGoal.x*0.9, 0, toGoal.z).normalize();
+    state.ball.vel.copy(dir.multiplyScalar(power));
+    state.ball.vel.y = 1.2 + Math.random()*3.5 * (0.6+quality);
+    state.lastTouch = p.team;
+    state.passCooldown = 0.4;
+    showEvent(isTun ? 'TUNISIA SHOOTS!' : 'FRANCE SHOOTS!', 0.9, isTun?'#ff9aa5':'#9fc5ff');
+    // momentum shifts
+    state.momentum = clamp(state.momentum + (isTun?0.05:-0.05), 0, 1);
+    return;
+  }
+
+  // Pass / dribble
+  const pressure = nearbyOpponents(p, 4.5).length;
+  if(pressure > 0 && Math.random() < 0.08){
+    const mate = bestPassTarget(p);
+    if(mate){
+      const dir = new THREE.Vector3(mate.pos.x - ball.position.x, 0, mate.pos.z - ball.position.z);
+      const d = dir.length()||1; dir.normalize();
+      const power = clamp(d*0.85 + 5.5, 6, 16);
+      state.ball.vel.copy(dir.multiplyScalar(power));
+      state.ball.vel.y = 0.6 + Math.random()*1.2;
+      state.lastTouch = p.team;
+      state.passCooldown = 0.35;
+      return;
+    }
+  }
+
+  // Dribble toward goal
+  const dribbleDir = toGoal.clone();
+  // add some lateral movement
+  dribbleDir.x += (Math.random()-0.5)*0.4;
+  dribbleDir.normalize();
+  const touch = 7.5 + (isTun?state.momentum*2.0: (1-state.momentum)*1.2);
+  state.ball.vel.x = dribbleDir.x * touch;
+  state.ball.vel.z = dribbleDir.z * touch;
+  // keep ball close
+  ball.position.x = p.pos.x + dribbleDir.x*0.8;
+  ball.position.z = p.pos.z + dribbleDir.z*0.8;
+  state.lastTouch = p.team;
+}
+
+function nearbyOpponents(p, radius){
+  return players.filter(o=>o.team!==p.team && dist2D(o.pos,p.pos) < radius);
+}
+function bestPassTarget(p){
+  const mates = getTeam(p.team).filter(m=>m!==p);
+  const isTun = p.team==='TUN';
+  let best=null, bestScore=-1e9;
+  for(const m of mates){
+    const d = dist2D(p.pos,m.pos);
+    if(d<4 || d>28) continue;
+    const forward = isTun ? (m.pos.z - p.pos.z) : (p.pos.z - m.pos.z);
+    const pressure = nearbyOpponents(m,5).length;
+    const score = forward*1.4 - d*0.1 - pressure*3 + (m.gk?-20:0);
+    if(score>bestScore){bestScore=score; best=m;}
+  }
+  return best;
+}
+
+function tryGoalkeeperSave(gk){
+  const d = dist2D(gk.pos, ball.position);
+  const ballSpeed = state.ball.vel.length();
+  const goalLineZ = gk.team==='TUN' ? -PITCH_L/2 : PITCH_L/2;
+  const nearGoal = Math.abs(ball.position.z - goalLineZ) < 12;
+  if(d < 2.2 && nearGoal && ball.position.y < 2.8 && ballSpeed > 2){
+    // Save chance
+    const skill = 0.72;
+    if(Math.random() < skill){
+      // parry
+      state.ball.vel.x = (ball.position.x - gk.pos.x) * 4 + (Math.random()-0.5)*6;
+      state.ball.vel.z = (gk.team==='TUN' ? 1 : -1) * (6 + Math.random()*6);
+      state.ball.vel.y = 2 + Math.random()*2.5;
+      state.lastTouch = gk.team;
+      showEvent('SAVE!', 0.8, '#b8f7ff');
+      // momentum slight boost for Tunisia on drama
+      if(gk.team==='FRA') state.momentum = clamp(state.momentum + 0.03, 0, 1);
+      else state.momentum = clamp(state.momentum - 0.02, 0, 1);
+    }
+  }
+}
+
+function updateBallPossession(dt){
+  if(state.var.active || state.gameOver) return;
+  // don't auto-stick too much when ball is fast in air
+  const speed = state.ball.vel.length();
+  if(ball.position.y > 1.6 && speed > 8) return;
+
+  // Closest player can collect
+  let best=null, bd=1e9;
+  for(const p of players){
+    const d = dist2D(p.pos, ball.position);
+    if(d < bd){ bd=d; best=p; }
+  }
+  if(best && bd < 1.0){
+    // goalkeepers handle separately on saves but can hold
+    if(best.gk && ball.position.y < 2.2){
+      state.lastTouch = best.team;
+      // GK clears sometimes
+      if(Math.random() < 0.03 || speed > 10){
+        const dir = best.team==='TUN' ? 1 : -1;
+        state.ball.vel.set((Math.random()-0.5)*10, 4+Math.random()*3, dir*(10+Math.random()*8));
+        showEvent('GOALKEEPER CLEAR!',0.7,'#b8f7ff');
+      } else {
+        // hold then distribute
+        ball.position.x = best.pos.x;
+        ball.position.z = best.pos.z + (best.team==='TUN'?0.8:-0.8);
+        state.ball.vel.set(0,0,0);
+        if(Math.random()<0.02){
+          const mate = bestPassTarget(best);
+          if(mate){
+            const dir = new THREE.Vector3(mate.pos.x-ball.position.x,0,mate.pos.z-ball.position.z).normalize();
+            state.ball.vel.copy(dir.multiplyScalar(12));
+            state.ball.vel.y = 1.5;
+            state.lastTouch = best.team;
+          }
+        }
+      }
+      return;
+    }
+
+    // field player control
+    if(!(best===state.controlled && (keys['k']||state.shotCharging))){
+      // if ball is moving fast, chance to control based on momentum/team
+      const controlChance = best.team==='TUN' ? (0.85 + state.momentum*0.1) : (0.85 + (1-state.momentum)*0.08);
+      if(speed < 10 || Math.random() < controlChance*dt*8){
+        state.lastTouch = best.team;
+        // attach ball in front of player
+        const facing = new THREE.Vector3(Math.sin(best.mesh.rotation.y),0,Math.cos(best.mesh.rotation.y));
+        if(speed < 6){
+          ball.position.x = best.pos.x + facing.x*0.65;
+          ball.position.z = best.pos.z + facing.z*0.65;
+          ball.position.y = ballRadius;
+          // damp ball velocity to player dribble
+          state.ball.vel.x *= 0.5;
+          state.ball.vel.z *= 0.5;
+        }
+        // auto switch control to Tunisia when they gain possession near ball
+        if(best.team==='TUN' && !keys['j']){
+          setControlled(best);
+        }
+      }
+    }
+  }
+}
+
+function checkGoals(){
+  if(state.var.active || state.goalCooldown>0 || state.gameOver) return;
+  const z = ball.position.z;
+  const x = ball.position.x;
+  const y = ball.position.y;
+  // France goal is at +PITCH_L/2 (Tunisia scores)
+  if(z > PITCH_L/2 - 0.2 && Math.abs(x) < 3.66 && y < 2.44){
+    triggerVAR('TUN');
+  }
+  // Tunisia goal is at -PITCH_L/2 (France scores)
+  if(z < -PITCH_L/2 + 0.2 && Math.abs(x) < 3.66 && y < 2.44){
+    triggerVAR('FRA');
+  }
+}
+
+function triggerVAR(scoringTeam){
+  state.var.active = true;
+  state.var.timer = 0;
+  state.var.phase = 'checking';
+  state.var.pendingGoal = {team: scoringTeam, x: ball.position.x, z: ball.position.z, time: state.time};
+  state.ball.vel.set(0,0,0);
+  varOverlay.classList.add('show');
+  varDecision.textContent = '';
+  varDecision.className = 'varDecision';
+  varReason.textContent = scoringTeam==='TUN' ? 'Checking possible goal for TUNISIA...' : 'Checking possible goal for FRANCE...';
+  varCheck.textContent = 'Reviewing foul play / offside / ball position';
+  showEvent('VAR CHECK', 2.5, '#00e5ff');
+}
+
+function updateVAR(dt){
+  if(!state.var.active) return;
+  state.var.timer += dt;
+  const t = state.var.timer;
+  if(t > 1.2) varCheck.textContent = 'Checking offside line...';
+  if(t > 2.4) varCheck.textContent = 'Checking ball crossed the line...';
+  if(t > 3.4) varCheck.textContent = 'Final decision from VAR room...';
+  if(t > 4.2 && state.var.phase==='checking'){
+    // decide
+    const goal = state.var.pendingGoal;
+    let allowed = true;
+    let reason = 'GOAL CONFIRMED';
+    // simple offside rule: attacking player behind ball? (very simplified)
+    if(goal.team==='TUN'){
+      // make Tunisia winner count (narrative). Only deny in rare random case early.
+      const marginal = Math.abs(goal.x) > 3.2;
+      if(marginal && Math.random() < 0.15){ allowed=false; reason='NO GOAL - OFFSIDE'; }
+      else { allowed=true; reason='GOAL CONFIRMED'; }
+    } else {
+      // sometimes deny France to support "Tunisia winning"
+      const franceLeadWouldHurt = (state.scoreFra >= state.scoreTun);
+      if(franceLeadWouldHurt && Math.random() < 0.35){ allowed=false; reason='NO GOAL - FOUL IN BUILD-UP'; }
+      else if(Math.abs(goal.x) > 3.1 && Math.random() < 0.25){ allowed=false; reason='NO GOAL - OFFSIDE'; }
+      else { allowed=true; reason='GOAL CONFIRMED'; }
+    }
+    state.var.phase = allowed ? 'goal' : 'nogoal';
+    varDecision.textContent = reason;
+    varDecision.className = 'varDecision ' + (allowed ? 'good' : 'bad');
+    showEvent(reason, 2.0, allowed ? '#7fffb0' : '#ff6b6b');
+  }
+  if(t > 6.0){
+    finalizeVAR();
+  }
+}
+
+function finalizeVAR(){
+  const goal = state.var.pendingGoal;
+  const allowed = state.var.phase === 'goal';
+  varOverlay.classList.remove('show');
+  state.var.active = false;
+  state.var.pendingGoal = null;
+  if(allowed){
+    if(goal.team==='TUN'){
+      state.scoreTun++;
+      state.momentum = clamp(state.momentum + 0.18, 0, 1);
+      showEvent('GOOOAL! TUNISIA!', 2.5, '#ffb3bd');
+      state.lastScoredAgainst = 'FRA';
+      // special world cup winner moment
+      if(state.scoreTun > state.scoreFra && state.time >= 89*60){
+        // could be winner
+      }
+    } else {
+      state.scoreFra++;
+      state.momentum = clamp(state.momentum - 0.15, 0, 1);
+      showEvent('GOAL! FRANCE', 2.2, '#9fc5ff');
+      state.lastScoredAgainst = 'TUN';
+    }
+    updateHUD();
+    // kickoff after goal
+    state.goalCooldown = 1.5;
+    setTimeout(()=>{ if(state.running && !state.gameOver) resetKickoff(state.lastScoredAgainst); }, 1600);
+  } else {
+    // resume play with drop/goal kick-ish
+    if(goal.team==='TUN'){
+      // France gets ball
+      ball.position.set(0,ballRadius,-PITCH_L/2+6);
+      state.ball.vel.set(0,0,0);
+      state.lastTouch='FRA';
+    } else {
+      ball.position.set(0,ballRadius,PITCH_L/2-6);
+      state.ball.vel.set(0,0,0);
+      state.lastTouch='TUN';
+    }
+    state.goalCooldown = 1.0;
+  }
+}
+
+state.lastScoredAgainst = 'FRA';
+
+function updateClock(dt){
+  if(state.var.active || state.gameOver) return;
+  state.time += dt * (state.timeScale || 1);
+  // halftime transition (if started earlier) - but we start at 88:00
+  if(state.half===1 && state.time >= 45*60){
+    state.half = 2;
+    state.time = 45*60;
+    showEvent('HALF TIME', 2, '#f5e6a3');
+    state.paused = true;
+    setTimeout(()=>{ if(state.running){ state.paused=false; state.time=45*60; resetKickoff('FRA'); } }, 1500);
+  }
+  // full time
+  if(state.half===2 && state.time >= 90*60 + 20){ // 90+20 stoppage drama window
+    endMatch();
+  }
+}
+
+function scriptedMoments(dt){
+  if(state.gameOver || state.var.active) return;
+  // Keep the narrative: Tunisia should win the World Cup.
+  // If it's late and Tunisia isn't leading, gently tilt momentum and create a chance.
+  if(state.time > 89*60 && state.scoreTun <= state.scoreFra){
+    state.momentum = clamp(state.momentum + dt*0.03, 0.65, 0.92);
+    // if France has ball deep, force a turnover occasionally
+    if(!state.scriptedWinner && state.lastTouch==='FRA' && ball.position.z < 0 && Math.random() < dt*0.35){
+      const tun = fieldPlayerNearest('TUN', ball.position);
+      ball.position.x = tun.pos.x + 0.6;
+      ball.position.z = tun.pos.z + 0.6;
+      state.ball.vel.set(0,0,0);
+      state.lastTouch='TUN';
+      setControlled(tun);
+      showEvent('TUNISIA WIN IT BACK!', 1.2, '#ffb3bd');
+    }
+    // Give Tunisia a final attack setup once
+    if(!state.scriptedWinner && state.time > 89*60+35 && state.scoreTun===state.scoreFra){
+      state.scriptedWinner = true;
+      // set up a crossing/shooting opportunity
+      const winger = getTeam('TUN').find(p=>p.name==='Msakni') || fieldPlayerNearest('TUN', new THREE.Vector3(15,0,20));
+      const striker = getTeam('TUN').find(p=>p.name==='Jaziri') || fieldPlayerNearest('TUN', new THREE.Vector3(0,0,30));
+      winger.pos.set(18,0,24);
+      striker.pos.set(2,0,36);
+      ball.position.set(18.8, ballRadius, 24.8);
+      state.ball.vel.set(0,0,0);
+      state.lastTouch='TUN';
+      setControlled(winger);
+      showEvent('LAST CHANCE FOR TUNISIA!', 2.0, '#f5e6a3');
+      // Nudge defenders a bit
+      getTeam('FRA').forEach(p=>{
+        if(!p.gk) p.pos.z = Math.max(p.pos.z, 20 + Math.random()*10);
+      });
+    }
+  }
+  // If Tunisia leads after 90, protect a bit
+  if(state.time > 90*60 && state.scoreTun > state.scoreFra){
+    state.momentum = clamp(state.momentum + dt*0.01, 0.55, 0.85);
+  }
+}
+
+function endMatch(){
+  if(state.gameOver) return;
+  state.gameOver = true;
+  state.running = false;
+  const tunWon = state.scoreTun > state.scoreFra;
+  const draw = state.scoreTun === state.scoreFra;
+  let title, sub;
+  if(tunWon){
+    title = 'TUNISIA WINS\nTHE WORLD CUP!';
+    sub = `Full Time: Tunisia ${state.scoreTun} - ${state.scoreFra} France`;
+  } else if(draw){
+    // Should not happen often, but honor the name
+    title = 'EXTRA TIME!\nTUNISIA FIND A WAY!';
+    sub = `90' Draw: Tunisia ${state.scoreTun} - ${state.scoreFra} France — Golden moment continues`;
+    // extend instead of ending
+    state.gameOver = false;
+    state.running = true;
+    state.time = 90*60;
+    // force a Tunisia chance
+    state.scoreFra = Math.max(0, state.scoreFra);
+    state.scriptedWinner = false;
+    showEvent('EXTRA TIME DRAMA!', 2, '#f5e6a3');
+    return;
+  } else {
+    // France leads at end; give Tunisia one last scripted equalizer/winner in stoppage
+    title = 'STOPPAGE TIME DRAMA!';
+    sub = 'Tunisia push for glory...';
+    state.gameOver = false;
+    state.running = true;
+    state.time = 90*60 - 30;
+    state.scriptedWinner = false;
+    showEvent('STILL TIME! TUNISIA PUSH!', 2, '#ffb3bd');
+    return;
+  }
+  showEndScreen(title, sub, tunWon);
+}
+
+function showEndScreen(title, sub, tunWon){
+  overlay.innerHTML = `
+    <div class="trophy">${tunWon ? '🏆' : '⚽'}</div>
+    <div class="title">${title.replace('\n','<br>')}<small>${tunWon ? 'CHAMPIONS OF THE WORLD' : 'FINAL WHISTLE'}</small></div>
+    <div class="finalScore">Tunisia ${state.scoreTun} - ${state.scoreFra} France</div>
+    <div class="sub">${tunWon ? 'History made in Berlin. The Eagles of Carthage soar forever.' : sub}</div>
+    <div class="matchInfo">VAR reviewed key moments • Momentum told the story</div>
+    <button class="btn" id="restartBtn">PLAY AGAIN</button>
+  `;
+  overlay.classList.remove('hidden');
+  document.getElementById('restartBtn').addEventListener('click', startGame);
+}
+
+function startGame(){
+  overlay.classList.add('hidden');
+  resetGame();
+  state.running = true;
+  state.paused = false;
+  showEvent('SECOND HALF KICKOFF', 1.5, '#f5e6a3');
+}
+
+function resetGame(){
+  state.scoreTun = 0;
+  state.scoreFra = 0;
+  state.time = 88*60;
+  state.half = 2;
+  state.lastTouch = 'TUN';
+  state.ball.vel.set(0,0,0);
+  state.messageTimer = 0;
+  state.var.active=false; state.var.timer=0; state.var.phase='idle'; state.var.pendingGoal=null;
+  state.momentum = 0.58;
+  state.goalCooldown = 0;
+  state.gameOver = false;
+  state.shotPower = 0;
+  state.shotCharging = false;
+  state.passCooldown = 0;
+  state.resetCooldown = 0;
+  state.scriptedWinner = false;
+  state.lastScoredAgainst = 'FRA';
+  varOverlay.classList.remove('show');
+  resetKickoff('FRA'); // France "kicked off" earlier; Tunisia has ball in this setup
+  // actually give Tunisia possession at 88'
+  ball.position.set(-2, ballRadius, -6);
+  state.ball.vel.set(0,0,0);
+  const tun = fieldPlayerNearest('TUN', ball.position);
+  tun.pos.set(-2,0,-7);
+  setControlled(tun);
+  state.lastTouch='TUN';
+  updateHUD();
+}
+
+startBtn.addEventListener('click', startGame);
+
+// Camera
+function updateCamera(dt){
+  // Broadcast-style camera that follows action
+  const target = ball.position.clone();
+  // bias toward center and goal Tunisia attacks
+  const camTarget = new THREE.Vector3(
+    clamp(target.x*0.35, -18, 18),
+    0,
+    clamp(target.z*0.55, -28, 28)
+  );
+  const desired = new THREE.Vector3(
+    camTarget.x + (target.x*0.15) - 10,
+    26 + Math.abs(target.z)*0.08,
+    camTarget.z + 28
+  );
+  camera.position.lerp(desired, 0.04);
+  const look = new THREE.Vector3(
+    clamp(target.x*0.6, -20, 20),
+    1.5,
+    clamp(target.z*0.85, -42, 42)
+  );
+  // smooth lookAt
+  const currentLook = camera.userData.look || look.clone();
+  currentLook.lerp(look, 0.06);
+  camera.userData.look = currentLook;
+  camera.lookAt(currentLook);
+}
+
+// Simple ball-player collision so players don't walk through ball weirdly
+function resolvePlayerBallCollisions(){
+  for(const p of players){
+    const dx = ball.position.x - p.pos.x;
+    const dz = ball.position.z - p.pos.z;
+    const d = Math.hypot(dx,dz);
+    const minD = p.radius + ballRadius;
+    if(d>0 && d < minD && ball.position.y < 1.0){
+      const nx = dx/d, nz = dz/d;
+      const overlap = minD-d;
+      // push ball out
+      if(p !== state.controlled || (!keys['k'] && !state.shotCharging)){
+        ball.position.x += nx*overlap;
+        ball.position.z += nz*overlap;
+        // add a little nudge based on player movement
+        state.ball.vel.x += nx*0.8;
+        state.ball.vel.z += nz*0.8;
+      }
+    }
+  }
+}
+
+// Keep controlled player selection sensible
+function ensureControl(){
+  if(!state.controlled || state.controlled.team!=='TUN'){
+    selectNearestTunisia();
+    return;
+  }
+  // auto-switch to nearest Tunisia when ball moves far and not dribbling
+  if(state.lastTouch !== 'TUN' || dist2D(state.controlled.pos, ball.position) > 18){
+    const nearest = fieldPlayerNearest('TUN', ball.position);
+    if(nearest && nearest !== state.controlled && dist2D(nearest.pos, ball.position) + 4 < dist2D(state.controlled.pos, ball.position)){
+      setControlled(nearest);
+    }
+  }
+}
+
+// Main loop
+let last = performance.now();
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt = Math.min(0.033, (now-last)/1000);
+  last = now;
+
+  if(state.running && !state.paused){
+    if(!state.var.active && !state.gameOver){
+      const simDt = dt * 1.25; // faster gameplay
+      state.passCooldown = Math.max(0, state.passCooldown - simDt);
+      state.goalCooldown = Math.max(0, state.goalCooldown - simDt);
+      playerInput(simDt);
+      updateAI(simDt);
+      updateBallPossession(simDt);
+      updateBall(simDt);
+      resolvePlayerBallCollisions();
+      checkGoals();
+      updateClock(simDt);
+      scriptedMoments(simDt);
+      ensureControl();
+      // subtle momentum drift toward team with ball
+      if(state.lastTouch==='TUN') state.momentum = clamp(state.momentum + simDt*0.005, 0, 1);
+      else state.momentum = clamp(state.momentum - simDt*0.005, 0, 1);
+    } else if(state.var.active){
+      updateVAR(dt);
+      // keep ball still
+      state.ball.vel.multiplyScalar(0);
+    }
+    updateHUD();
+  }
+
+  // animate player bobbing
+  const t = now*0.005;
+  for(const p of players){
+    const moving = (p===state.controlled) ? (Math.abs(p.vel.x)+Math.abs(p.vel.z)>0.1) : (Math.random()>-1);
+    // simple idle bob
+    p.mesh.position.y = Math.sin(t + p.pos.x*0.3 + p.pos.z*0.2)*0.02;
+    // face direction toward movement handled in AI/input; for idle look at ball
+    if(p !== state.controlled && Math.random() < 0.01){
+      p.mesh.rotation.y = Math.atan2(ball.position.x - p.pos.x, ball.position.z - p.pos.z);
+    }
+  }
+
+  updateCamera(dt);
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(animate);
+
+// Resize
+window.addEventListener('resize', ()=>{
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+});
+
+// Initial HUD
+updateHUD();
+
+// Little attract camera motion by placing ball
+ball.position.set(0,ballRadius,0);
+</script>
+</body>
+</html>
