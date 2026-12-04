@@ -1,0 +1,178 @@
+name: Share project on LinkedIn
+
+on:
+  workflow_dispatch:
+    inputs:
+      message:
+        description: "Custom LinkedIn post text (optional)"
+        required: false
+        type: string
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  share:
+    name: Post to LinkedIn
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check LinkedIn token
+        id: secrets
+        env:
+          LINKEDIN_ACCESS_TOKEN: ${{ secrets.LINKEDIN_ACCESS_TOKEN }}
+        run: |
+          if [ -z "$LINKEDIN_ACCESS_TOKEN" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Missing secret LINKEDIN_ACCESS_TOKEN. Skipping LinkedIn share."
+            echo "Add repo secret LINKEDIN_ACCESS_TOKEN (LinkedIn OAuth token with w_member_social scope)."
+            exit 0
+          fi
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        if: steps.secrets.outputs.configured == 'true'
+        uses: actions/checkout@v4
+
+      - name: Resolve LinkedIn member URN
+        if: steps.secrets.outputs.configured == 'true'
+        id: member
+        env:
+          LINKEDIN_ACCESS_TOKEN: ${{ secrets.LINKEDIN_ACCESS_TOKEN }}
+          LINKEDIN_PERSON_URN: ${{ secrets.LINKEDIN_PERSON_URN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, urllib.request
+          token = os.environ['LINKEDIN_ACCESS_TOKEN']
+          urn = (os.environ.get('LINKEDIN_PERSON_URN') or '').strip()
+          if urn:
+            if not urn.startswith('urn:li:'):
+              urn = f"urn:li:person:{urn}"
+            out = urn
+          else:
+            # Try OpenID userinfo first, then /v2/me
+            out = ''
+            for endpoint, key in [('https://api.linkedin.com/v2/userinfo','sub'), ('https://api.linkedin.com/v2/me','id')]:
+              try:
+                req = urllib.request.Request(endpoint, headers={'Authorization': f'Bearer {token}'})
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                  data = json.loads(resp.read().decode())
+                val = data.get(key,'')
+                if val:
+                  out = val if str(val).startswith('urn:li:') else f"urn:li:person:{val}"
+                  break
+              except Exception as e:
+                print(f'Could not resolve from {endpoint}: {e}')
+            if not out:
+              raise SystemExit('Unable to resolve LinkedIn member URN. Set LINKEDIN_PERSON_URN secret (e.g. urn:li:person:XXXX).')
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+            f.write(f"urn={out}\n")
+          print('Resolved LinkedIn author URN.')
+          PY
+
+      - name: Build post text
+        if: steps.secrets.outputs.configured == 'true'
+        id: content
+        env:
+          CUSTOM_MESSAGE: ${{ inputs.message }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          REPO_NAME: ${{ github.repository }}
+          RELEASE_NAME: ${{ github.event.release.name }}
+          RELEASE_URL: ${{ github.event.release.html_url }}
+        run: |
+          python3 - <<'PY'
+          import os
+          msg = (os.environ.get('CUSTOM_MESSAGE') or '').strip()
+          repo = os.environ['REPO_URL']
+          release_name = (os.environ.get('RELEASE_NAME') or '').strip()
+          release_url = (os.environ.get('RELEASE_URL') or '').strip()
+          if not msg:
+            msg = (
+              "🏆⚽ Tunisia Winning the World Cup!\n\n"
+              "I built a PES 2006-inspired WebGL 3D football mini-game: Tunisia vs France, with tactical AI, momentum, VAR/offside checks, and realistic ball physics — all in a single HTML file.\n\n"
+              f"Play the code: {repo}\n"
+            )
+            if release_name and release_url:
+              msg += f"Release: {release_name} ({release_url})\n"
+            msg += "\n#WebGL #ThreeJS #GameDev #Football #Tunisia #JavaScript #OpenSource #AI #IndieDev"
+          msg = msg[:2900]
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+            f.write("text<<EOF\n")
+            f.write(msg)
+            f.write("\nEOF\n")
+          print('Post prepared.')
+          PY
+
+      - name: Publish to LinkedIn
+        if: steps.secrets.outputs.configured == 'true'
+        env:
+          LINKEDIN_ACCESS_TOKEN: ${{ secrets.LINKEDIN_ACCESS_TOKEN }}
+          LINKEDIN_PERSON_URN: ${{ steps.member.outputs.urn }}
+          POST_TEXT: ${{ steps.content.outputs.text }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+
+          token = os.environ['LINKEDIN_ACCESS_TOKEN']
+          author = os.environ['LINKEDIN_PERSON_URN'].strip()
+          text = os.environ['POST_TEXT']
+          url = os.environ['REPO_URL']
+
+          payload = {
+            "author": author,
+            "lifecycleState": "PUBLISHED",
+            "specificContent": {
+              "com.linkedin.ugc.ShareContent": {
+                "shareCommentary": {"text": text},
+                "shareMediaCategory": "ARTICLE",
+                "media": [
+                  {
+                    "status": "READY",
+                    "originalUrl": url,
+                    "title": {"text": "Tunisia Winning the World Cup — WebGL 3D Game"},
+                    "description": {"text": "PES 2006-inspired Tunisia vs France mini-game with tactical AI, VAR, and physics."}
+                  }
+                ]
+              }
+            },
+            "visibility": {"com.linkedin.ugc.MemberNetworkVisibility": "PUBLIC"}
+          }
+
+          req = urllib.request.Request(
+            "https://api.linkedin.com/v2/ugcPosts",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+              "Authorization": f"Bearer {token}",
+              "Content-Type": "application/json",
+              "X-Restli-Protocol-Version": "2.0.0"
+            },
+            method="POST"
+          )
+          try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+              body = resp.read().decode("utf-8", errors="replace")
+              print(f"LinkedIn post created (HTTP {resp.status})")
+              print(body)
+          except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", errors="replace")
+            print(f"LinkedIn API error (HTTP {e.code})")
+            print(body)
+            raise SystemExit(1)
+          PY
+
+      - name: Summary
+        if: steps.secrets.outputs.configured == 'true'
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          {
+            echo "## LinkedIn share"
+            echo ""
+            echo "Shared repository link: $REPO_URL"
+            echo ""
+            echo "Trigger: manual dispatch or GitHub Release publish."
+          } >> "$GITHUB_STEP_SUMMARY"
