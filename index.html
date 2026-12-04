@@ -569,9 +569,13 @@ function setupMobileControls(){
   joy.addEventListener('pointerup', (e)=>{ if(e.pointerId===joyId) resetJoy(); });
   joy.addEventListener('pointercancel', (e)=>{ if(e.pointerId===joyId) resetJoy(); });
 
-  bindHoldButton('btnShoot', ()=>{ touchInput.shoot=true; }, ()=>{ touchInput.shoot=false; });
+  bindHoldButton('btnShoot', ()=>{ touchInput.shoot=true; }, ()=>{
+    touchInput.shoot=false;
+    // if in restart, release shoot acts as long ball command
+    if(state.restart.active && state.restart.team==='TUN' && state.passCooldown<=0){ takeRestart('shoot'); }
+  });
   bindHoldButton('btnSprint', ()=>{ touchInput.sprint=true; }, ()=>{ touchInput.sprint=false; });
-  bindTapButton('btnPass', ()=>{ if(state.passCooldown<=0 && state.controlled){ attemptPassOrSwitch(state.controlled); state.passCooldown=0.22; } });
+  bindTapButton('btnPass', ()=>{ if(state.passCooldown<=0 && state.controlled){ attemptPassOrSwitch(state.controlled); state.passCooldown=Math.max(state.passCooldown,0.18); } });
   bindTapButton('btnPause', ()=>{ togglePause(); });
 
   // prevent page scroll/zoom gestures on controls
@@ -668,8 +672,9 @@ function clamp(v,min,max){ return Math.max(min, Math.min(max, v)); }
 function dist2D(a,b){ return Math.hypot(a.x-b.x, a.z-b.z); }
 
 function playerInput(dt){
-  if(!state.controlled || state.var.active || state.gameOver) return;
+  if(state.var.active || state.gameOver) return;
   if(state.restart.active) { handleRestartInput(dt); return; }
+  if(!state.controlled) { selectNearestTunisia(); return; }
   const p = state.controlled;
   let dx=0,dz=0;
   if(keys['arrowleft']||keys['a']) dx -= 1;
@@ -686,12 +691,9 @@ function playerInput(dt){
   const sprint = (keys['shift'] || touchInput.sprint) ? 1.55 : 1.0;
   const fatigue = 1 - clamp((1-(p.stamina ?? 1))*0.25, 0, 0.25);
   const sp = p.speed * sprint * 1.25 * fatigue;
-  const moveX = len>0 ? (dx/(len>1?1:Math.max(1,len))) : 0;
-  const moveZ = len>0 ? (dz/(len>1?1:Math.max(1,len))) : 0;
-  // when using joystick, preserve analog magnitude
   const analog = touchInput.active ? Math.min(1, Math.hypot(touchInput.dx,touchInput.dz)) : (len>0?1:0);
-  const mx = (touchInput.active ? touchInput.dx : dx) * (touchInput.active ? 1 : 1);
-  const mz = (touchInput.active ? touchInput.dz : dz) * (touchInput.active ? 1 : 1);
+  const mx = touchInput.active ? touchInput.dx : dx;
+  const mz = touchInput.active ? touchInput.dz : dz;
   const mag = Math.hypot(mx,mz);
   const nx = mag>0 ? mx/Math.max(1,mag) : 0;
   const nz = mag>0 ? mz/Math.max(1,mag) : 0;
@@ -733,7 +735,11 @@ function hasBall(p, reach=1.1){
 }
 
 function attemptPassOrSwitch(p){
-  if(state.var.active || state.gameOver || state.restart.active) return;
+  if(state.var.active || state.gameOver) return;
+  if(state.restart.active){
+    if(state.restart.team === 'TUN') takeRestart('pass');
+    return;
+  }
   if(hasBall(p,1.0)){
     const mates = getTeam('TUN').filter(m=>m!==p && !m.gk);
     let best=null, bestScore=-1e9;
@@ -763,7 +769,7 @@ function attemptPassOrSwitch(p){
       state.ball.lastKickPos.copy(ball.position);
       state.passCooldown = 0.22;
       showEvent(lane ? 'PASS' : 'RISKY PASS', 0.5, lane ? '#ffe08a' : '#ffcc88');
-      setTimeout(()=>{ if(state.running && !state.var.active) setControlled(best); }, 140);
+      setTimeout(()=>{ if(state.running && !state.var.active && !state.restart.active) setControlled(best); }, 140);
     }
   } else {
     selectNearestTunisia();
@@ -983,33 +989,76 @@ function handleOutOfBounds(sideLine=false){
 function setupRestartPositions(){
   const r = state.restart;
   if(!r.active) return;
-  // keep teams onside-ish and give space
   const attDir = r.team==='TUN' ? 1 : -1;
   for(const p of players){
-    if(p.team===r.team){
-      // pull back a bit to own side relative to ball
-      p.pos.x = clamp(p.pos.x, -PITCH_W/2+1, PITCH_W/2-1);
-      p.pos.z = clamp(p.pos.z, -PITCH_L/2+1, PITCH_L/2-1);
-    }
+    p.pos.x = clamp(p.pos.x, -PITCH_W/2+1, PITCH_W/2-1);
+    p.pos.z = clamp(p.pos.z, -PITCH_L/2+1, PITCH_L/2-1);
   }
   const taker = fieldPlayerNearest(r.team, r.pos);
   taker.pos.set(r.pos.x - attDir*0.5, 0, r.pos.z - attDir*0.5);
   if(r.type==='goalkick'){
-    const gk = getGK(r.team); gk.pos.set(r.pos.x,0,r.pos.z); 
+    const gk = getGK(r.team);
+    gk.pos.set(r.pos.x,0,r.pos.z);
   }
-  // Move opponents away
+  // Move opponents away (laws: min distance on restarts)
+  const minDist = r.type==='throwin' ? 2.5 : 6;
   for(const o of getTeam(r.team==='TUN'?'FRA':'TUN')){
     const d = dist2D(o.pos, r.pos);
-    if(d < 6){ 
+    if(d < minDist){ 
       const away = new THREE.Vector3(o.pos.x-r.pos.x,0,o.pos.z-r.pos.z);
-      if(away.length()<0.1) away.set(1,0,0);
-      away.normalize().multiplyScalar(6.5);
+      if(away.length()<0.1) away.set((Math.random()-0.5),0,(Math.random()-0.5)||1);
+      away.normalize().multiplyScalar(minDist + 0.8);
       o.pos.x = clamp(r.pos.x + away.x, -PITCH_W/2+1, PITCH_W/2-1);
       o.pos.z = clamp(r.pos.z + away.z, -PITCH_L/2+1, PITCH_L/2-1);
     }
   }
-  if(r.team==='TUN') setControlled(taker);
-  else { selectNearestTunisia(); }
+  if(r.team==='TUN') {
+    setControlled(taker);
+    showEvent((r.type==='freekick'?'FREE KICK':'RESTART') + ' - PRESS PASS', 1.4, '#ffe08a');
+  } else { 
+    selectNearestTunisia(); 
+  }
+}
+
+function takeRestart(action='pass'){
+  const r = state.restart;
+  if(!r.active) return false;
+  const p = (r.team==='TUN' ? (state.controlled || fieldPlayerNearest('TUN', r.pos)) : fieldPlayerNearest('FRA', r.pos));
+  if(!p) return false;
+
+  if(r.team==='TUN' && action==='shoot'){
+    const dir = new THREE.Vector3((Math.random()-0.5)*0.4,0,1).normalize();
+    state.ball.vel.copy(dir.multiplyScalar(22));
+    state.ball.vel.y = r.type==='corner'?6.5:3.5;
+    state.lastTouch='TUN'; state.ball.lastKicker=p; state.ball.lastKickPos.copy(ball.position);
+    state.restart.active=false; state.passCooldown=0.25; state.goalCooldown=0.15;
+    showEvent(r.type==='corner' ? 'CORNER DELIVERED' : 'LONG BALL',0.7,'#ffe08a');
+    return true;
+  }
+
+  const targetTeam = r.team;
+  let mate = bestPassTarget(p);
+  if(!mate || mate===p) mate = fieldPlayerNearest(targetTeam, new THREE.Vector3(0,0,p.pos.z + (targetTeam==='TUN'?10:-10)));
+  if(!mate || mate===p){
+    // fallback: nudge ball forward so game never soft-locks
+    const dir = new THREE.Vector3(0,0,targetTeam==='TUN'?1:-1);
+    state.ball.vel.copy(dir.multiplyScalar(10));
+    state.ball.vel.y = 1.2;
+    state.lastTouch=targetTeam; state.ball.lastKicker=p; state.ball.lastKickPos.copy(ball.position);
+    state.restart.active=false; state.passCooldown=0.2; state.goalCooldown=0.1;
+    showEvent('PLAY ON',0.5,'#d7ffd7');
+    return true;
+  }
+
+  const dir = new THREE.Vector3(mate.pos.x-ball.position.x,0,mate.pos.z-ball.position.z).normalize();
+  const d = dist2D(p.pos,mate.pos);
+  state.ball.vel.copy(dir.multiplyScalar(clamp(d*0.95+9,9,24)));
+  state.ball.vel.y = r.type==='corner' ? 5.2 : (r.type==='throwin'?1.0:2.0);
+  state.lastTouch=targetTeam; state.ball.lastKicker=p; state.ball.lastKickPos.copy(ball.position);
+  state.restart.active=false; state.passCooldown=0.22; state.goalCooldown=0.12;
+  if(targetTeam==='TUN') setControlled(mate);
+  showEvent(r.type==='freekick' ? 'FREE KICK TAKEN' : 'PLAY ON',0.7,'#d7ffd7');
+  return true;
 }
 
 function handleRestartInput(dt){
@@ -1018,46 +1067,35 @@ function handleRestartInput(dt){
   r.timer += dt;
   if(r.team === 'TUN'){
     const p = state.controlled || fieldPlayerNearest('TUN', r.pos);
-    // allow aim/move small? keep simple: pass/shoot to play
+    setControlled(p);
+    // keep taker on the ball spot
+    p.pos.x = r.pos.x; p.pos.z = r.pos.z;
+    ball.position.set(r.pos.x, ballRadius, r.pos.z);
+    state.ball.vel.set(0,0,0);
+
     if(keys['j'] && state.passCooldown<=0){
-      const mate = bestPassTarget(p) || fieldPlayerNearest('TUN', new THREE.Vector3(0,0,p.pos.z + 10));
-      if(mate && mate!==p){
-        const dir = new THREE.Vector3(mate.pos.x-ball.position.x,0,mate.pos.z-ball.position.z).normalize();
-        const d = dist2D(p.pos,mate.pos);
-        state.ball.vel.copy(dir.multiplyScalar(clamp(d*1.0+10,10,24)));
-        state.ball.vel.y = r.type==='corner' ? 5.5 : (r.type==='throwin'?1.2:2.2);
-        state.lastTouch='TUN'; state.ball.lastKicker=p; state.ball.lastKickPos.copy(ball.position);
-        state.restart.active=false; state.passCooldown=0.25;
-        showEvent('PLAY ON',0.6,'#d7ffd7');
-      }
-    } else if(keys['k'] && state.passCooldown<=0){
-      // clear/long ball
-      const dir = new THREE.Vector3((Math.random()-0.5)*0.5,0,1).normalize();
-      state.ball.vel.copy(dir.multiplyScalar(22));
-      state.ball.vel.y = r.type==='corner'?6.5:3.5;
-      state.lastTouch='TUN'; state.ball.lastKicker=p; state.ball.lastKickPos.copy(ball.position);
-      state.restart.active=false; state.passCooldown=0.25;
-      showEvent('LONG BALL',0.6,'#ffe08a');
+      takeRestart('pass');
+    } else if((keys['k'] || touchInput.shoot) && state.passCooldown<=0){
+      takeRestart('shoot');
+    } else if(r.timer > 6){
+      // anti-stuck safety
+      takeRestart('pass');
     }
   } else {
     // France AI restarts quickly
     if(r.timer > 0.8){
-      const taker = fieldPlayerNearest('FRA', r.pos);
-      const mate = bestPassTarget(taker) || fieldPlayerNearest('FRA', new THREE.Vector3(0,0,taker.pos.z-10));
-      const dir = new THREE.Vector3(mate.pos.x-ball.position.x,0,mate.pos.z-ball.position.z).normalize();
-      const d = dist2D(taker.pos,mate.pos);
-      state.ball.vel.copy(dir.multiplyScalar(clamp(d*0.9+9,9,22)));
-      state.ball.vel.y = r.type==='corner' ? 5.2 : (r.type==='throwin'?1.0:2.0);
-      state.lastTouch='FRA'; state.ball.lastKicker=taker; state.ball.lastKickPos.copy(ball.position);
-      state.restart.active=false;
-      showEvent('PLAY ON',0.6,'#d7ffd7');
+      takeRestart('pass');
     }
   }
 }
 
 function updateAI(dt){
   if(state.var.active || state.gameOver) return;
-  if(state.restart.active) { handleRestartInput(dt); return; }
+  if(state.restart.active) { 
+    // AI handles only opponent restarts; Tunisia restarts are handled in playerInput()
+    if(state.restart.team !== 'TUN') handleRestartInput(dt);
+    return; 
+  }
   adaptTactics();
   for(const p of players){
     if(p === state.controlled) continue;
