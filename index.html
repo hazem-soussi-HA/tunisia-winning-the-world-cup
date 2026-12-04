@@ -162,6 +162,11 @@ scene.add(ground);
 // Pitch
 const PITCH_W = 68;
 const PITCH_L = 105;
+const GOAL_W = 7.32;
+const GOAL_H = 2.44;
+const BOX_W = 40.32;
+const BOX_D = 16.5;
+const GOAL_Z = PITCH_L/2;
 const pitch = new THREE.Group();
 scene.add(pitch);
 
@@ -432,19 +437,24 @@ const state = {
   lastTouch: 'TUN',
   controlled: null,
   kickoffTeam: 'TUN',
-  ball: { vel: new THREE.Vector3(0,0,0), onGround: true },
+  ball: { vel: new THREE.Vector3(0,0,0), onGround: true, lastKickPos: new THREE.Vector3(0,0,0), lastKicker: null },
   messageTimer: 0,
   var: { active:false, timer:0, phase:'idle', pendingGoal:null },
-  momentum: 0.55, // 0..1 toward Tunisia
+  momentum: 0.50, // 0..1 toward Tunisia
   goalCooldown: 0,
   gameOver: false,
   shotPower: 0,
   shotCharging: false,
   passCooldown: 0,
   resetCooldown: 0,
-  // dramatic script: ensure Tunisia can score a winner late
   scriptedWinner: false,
-  timeScale: 2.2,
+  timeScale: 2.0,
+  difficulty: 1.25, // harder
+  restart: {active:false, type:null, team:null, timer:0, pos:new THREE.Vector3()},
+  tactics: {
+    TUN: {press:0.55, line:0.45, risk:0.55},
+    FRA: {press:0.78, line:0.62, risk:0.52}
+  }
 };
 
 const keys = {};
@@ -518,23 +528,23 @@ function resetKickoff(teamConceded){
   ball.position.set(0, ballRadius, 0);
   state.ball.vel.set(0,0,0);
   state.goalCooldown = 1.0;
-  state.passCooldown = 0;
+  state.passCooldown = 0.2;
   state.var.active=false; varOverlay.classList.remove('show');
+  state.restart.active=false; state.restart.type=null;
   const kickoffTeam = teamConceded === 'TUN' ? 'FRA' : 'TUN';
   state.kickoffTeam = kickoffTeam;
-  // place a player on ball
   const taker = fieldPlayerNearest(kickoffTeam, new THREE.Vector3(0,0,0));
   taker.pos.set(0,0, kickoffTeam==='TUN' ? -1.5 : 1.5);
   if(kickoffTeam==='TUN') setControlled(taker);
   else {
-    // give Tunisia nearest
     selectNearestTunisia();
-    // auto kickoff by France after short delay
     setTimeout(()=>{
-      if(state.running && !state.var.active && !state.gameOver){
+      if(state.running && !state.var.active && !state.gameOver && !state.restart.active){
         const dir = kickoffTeam==='TUN' ? 1 : -1;
-        state.ball.vel.set((Math.random()-0.5)*2,0, dir*6);
+        state.ball.vel.set((Math.random()-0.5)*1.2,0, dir*7);
         state.lastTouch = kickoffTeam;
+        state.ball.lastKicker = taker;
+        state.ball.lastKickPos.copy(ball.position);
       }
     }, 700);
   }
@@ -546,6 +556,7 @@ function dist2D(a,b){ return Math.hypot(a.x-b.x, a.z-b.z); }
 
 function playerInput(dt){
   if(!state.controlled || state.var.active || state.gameOver) return;
+  if(state.restart.active) { handleRestartInput(dt); return; }
   const p = state.controlled;
   let dx=0,dz=0;
   if(keys['arrowleft']||keys['a']) dx -= 1;
@@ -554,23 +565,26 @@ function playerInput(dt){
   if(keys['arrowdown']||keys['s']) dz += 1;
   const len = Math.hypot(dx,dz) || 1;
   dx/=len; dz/=len;
-  const sprint = keys['shift'] ? 1.75 : 1.0;
-  const sp = p.speed * sprint * 1.45;
+  const sprint = keys['shift'] ? 1.55 : 1.0;
+  const fatigue = 1 - clamp((p.stamina ?? 1) * -0 + (1-(p.stamina ?? 1))*0.25, 0, 0.25);
+  const sp = p.speed * sprint * 1.25 * fatigue;
   p.vel.x = dx * sp;
   p.vel.z = dz * sp;
   p.pos.x += p.vel.x * dt;
   p.pos.z += p.vel.z * dt;
   p.pos.x = clamp(p.pos.x, -PITCH_W/2+0.8, PITCH_W/2-0.8);
   p.pos.z = clamp(p.pos.z, -PITCH_L/2+0.8, PITCH_L/2-0.8);
+  // stamina
+  if(sprint && Math.hypot(dx,dz)>0.1) p.stamina = clamp((p.stamina ?? 1) - dt*0.08, 0.35, 1);
+  else p.stamina = clamp((p.stamina ?? 1) + dt*0.04, 0.35, 1);
 
-  // face move/ball
   if(Math.hypot(dx,dz)>0.01) p.mesh.rotation.y = Math.atan2(dx,dz);
   else p.mesh.rotation.y = Math.atan2(ball.position.x - p.pos.x, ball.position.z - p.pos.z);
 
   // Shoot (K)
   if(keys['k']){
     state.shotCharging = true;
-    state.shotPower = Math.min(1, state.shotPower + dt*0.9);
+    state.shotPower = Math.min(1, state.shotPower + dt*0.75);
   } else {
     if(state.shotCharging){
       attemptShoot(p, state.shotPower);
@@ -581,43 +595,70 @@ function playerInput(dt){
   // Pass / switch (J)
   if(keys['j'] && state.passCooldown<=0){
     attemptPassOrSwitch(p);
-    state.passCooldown = 0.25;
+    state.passCooldown = 0.22;
   }
 }
 
 function hasBall(p, reach=1.1){
-  return dist2D(p.pos, ball.position) < (p.radius + ballRadius + reach) && ball.position.y < 1.2;
+  return dist2D(p.pos, ball.position) < (p.radius + ballRadius + reach) && ball.position.y < 1.4;
 }
 
 function attemptPassOrSwitch(p){
-  if(state.var.active || state.gameOver) return;
+  if(state.var.active || state.gameOver || state.restart.active) return;
   if(hasBall(p,1.0)){
-    // pass to best teammate ahead
     const mates = getTeam('TUN').filter(m=>m!==p && !m.gk);
     let best=null, bestScore=-1e9;
     for(const m of mates){
-      const forward = (m.pos.z - p.pos.z); // prefer forward toward +Z (France goal)
+      const forward = (m.pos.z - p.pos.z);
       const d = dist2D(p.pos, m.pos);
+      const lane = passingLaneClear(p.pos, m.pos, 'FRA');
       const space = spaceAround(m);
-      const score = forward*1.2 - Math.abs(m.pos.x - p.pos.x)*0.3 - d*0.15 + space*2.0;
+      const score = forward*1.1 - Math.abs(m.pos.x - p.pos.x)*0.25 - d*0.18 + space*2.2 + (lane?2.5:-4.0);
       if(score>bestScore){bestScore=score; best=m;}
     }
     if(best){
       const dir = new THREE.Vector3(best.pos.x - ball.position.x, 0, best.pos.z - ball.position.z);
       const d = dir.length() || 1; dir.normalize();
-      const power = clamp(d*1.2 + 10, 10, 26);
+      const lane = passingLaneClear(p.pos, best.pos, 'FRA');
+      // sensitivity: under pressure pass is less accurate
+      const pressure = nearbyOpponents(p, 4.0).length;
+      const err = (pressure*0.04 + (lane?0.01:0.05)) * (1.1 - state.momentum*0.2);
+      dir.x += (Math.random()-0.5)*err;
+      dir.z += (Math.random()-0.5)*err;
+      dir.normalize();
+      const power = clamp(d*1.05 + 9, 9, 24);
       state.ball.vel.copy(dir.multiplyScalar(power));
-      state.ball.vel.y = clamp(d*0.06, 0.4, 1.8);
+      state.ball.vel.y = clamp(d*0.05, 0.3, 1.5);
       state.lastTouch = 'TUN';
-      state.passCooldown = 0.18;
-      showEvent('PASS', 0.5, '#ffe08a');
-      // switch control to receiver shortly
-      setTimeout(()=>{ if(state.running && !state.var.active) setControlled(best); }, 120);
+      state.ball.lastKicker = p;
+      state.ball.lastKickPos.copy(ball.position);
+      state.passCooldown = 0.22;
+      showEvent(lane ? 'PASS' : 'RISKY PASS', 0.5, lane ? '#ffe08a' : '#ffcc88');
+      setTimeout(()=>{ if(state.running && !state.var.active) setControlled(best); }, 140);
     }
   } else {
-    // switch to nearest to ball
     selectNearestTunisia();
   }
+}
+
+function passingLaneClear(from, to, oppTeam){
+  for(const o of getTeam(oppTeam)){
+    if(o.gk) continue;
+    const d = pointLineDistanceXZ(o.pos, from, to);
+    const between = isBetweenXZ(o.pos, from, to, 1.0);
+    if(between && d < 1.8) return false;
+  }
+  return true;
+}
+function pointLineDistanceXZ(p,a,b){
+  const x0=p.x,z0=p.z,x1=a.x,z1=a.z,x2=b.x,z2=b.z;
+  const denom = Math.hypot(x2-x1, z2-z1) || 1;
+  return Math.abs((z2-z1)*x0 - (x2-x1)*z0 + x2*z1 - z2*x1) / denom;
+}
+function isBetweenXZ(p,a,b,margin=0){
+  const minX=Math.min(a.x,b.x)-margin,maxX=Math.max(a.x,b.x)+margin;
+  const minZ=Math.min(a.z,b.z)-margin,maxZ=Math.max(a.z,b.z)+margin;
+  return p.x>=minX&&p.x<=maxX&&p.z>=minZ&&p.z<=maxZ;
 }
 
 function spaceAround(player){
@@ -630,72 +671,116 @@ function spaceAround(player){
   return -pressure;
 }
 
+function attemptTackle(p, dt){
+  const carrier = closestPlayerToBall();
+  if(!carrier || carrier.team===p.team) return;
+  if(!hasBall(carrier,1.0)) return;
+  const d = dist2D(p.pos, carrier.pos);
+  if(d < 1.25 && Math.random() < dt*1.0){
+    const fromBehind = (p.team==='TUN' && p.pos.z > carrier.pos.z+0.3) || (p.team==='FRA' && p.pos.z < carrier.pos.z-0.3);
+    const clean = Math.random() < (fromBehind ? 0.55 : 0.78);
+    if(clean){
+      const dir = new THREE.Vector3(ball.position.x-p.pos.x,0,ball.position.z-p.pos.z).normalize();
+      state.ball.vel.x = dir.x*7; state.ball.vel.z = dir.z*7; state.ball.vel.y = 0.5;
+      state.lastTouch = p.team;
+      state.ball.lastKicker = p;
+      state.ball.lastKickPos.copy(ball.position);
+      showEvent('TACKLE',0.45,'#d7ffd7');
+    } else {
+      state.ball.vel.set(0,0,0);
+      const foulPos = carrier.pos.clone();
+      foulPos.x = clamp(foulPos.x, -PITCH_W/2+2, PITCH_W/2-2);
+      foulPos.z = clamp(foulPos.z, -PITCH_L/2+2, PITCH_L/2-2);
+      state.restart = {active:true,type:'freekick',team:carrier.team,timer:0,pos:foulPos};
+      ball.position.set(foulPos.x, ballRadius, foulPos.z);
+      setupRestartPositions();
+      showEvent('FOUL',1.0,'#ffcc88');
+      state.lastTouch = p.team;
+    }
+  }
+}
+
 function attemptShoot(p, power01){
-  if(!hasBall(p,1.2) || state.var.active || state.gameOver) return;
-  const goal = new THREE.Vector3(0,0,PITCH_L/2); // France goal (Tunisia attacks +Z)
-  const dir = new THREE.Vector3(goal.x - ball.position.x, 0, goal.z - ball.position.z).normalize();
-  // add a bit of player influence
-  const side = clamp((p.pos.x) * -0.01, -0.2, 0.2);
-  dir.x = clamp(dir.x + side + (Math.random()-0.5)*0.06, -0.6, 0.6);
-  dir.normalize();
-  const power = 18 + power01*18;
-  state.ball.vel.copy(dir.multiplyScalar(power));
-  state.ball.vel.y = 1.2 + power01*4.0;
+  if(!hasBall(p,1.2) || state.var.active || state.gameOver || state.restart.active) return;
+  const goalZ = PITCH_L/2; // France goal (Tunisia attacks +Z)
+  const pressure = nearbyOpponents(p, 4.0).length;
+  const dist = Math.hypot(p.pos.x - 0, p.pos.z - goalZ);
+  const angle = Math.atan2(3.66, Math.max(6, dist)); // rough shooting angle
+  // sensitivity/accuracy: harder under pressure, distance, weak angle
+  const accuracy = clamp(0.78 + angle*0.35 - pressure*0.12 - dist*0.01 + state.momentum*0.08, 0.15, 0.95);
+  const targetX = clamp((Math.random()-0.5) * (1.2 + (1-accuracy)*5.5), -3.2, 3.2);
+  const dir = new THREE.Vector3(targetX - ball.position.x, 0, goalZ - ball.position.z).normalize();
+  const power = 15 + power01*16 - pressure*0.8;
+  state.ball.vel.copy(dir.multiplyScalar(clamp(power, 10, 30)));
+  state.ball.vel.y = 1.0 + power01*3.8 + (Math.random()*0.6*(1-accuracy));
   state.lastTouch = 'TUN';
+  state.ball.lastKicker = p;
+  state.ball.lastKickPos.copy(ball.position);
   state.goalCooldown = 0.2;
   showEvent(power01>0.65 ? 'POWER SHOT!' : 'SHOT!', 0.8, '#ffef9a');
-  // increase drama momentum
-  state.momentum = clamp(state.momentum + 0.06, 0, 1);
+  state.momentum = clamp(state.momentum + 0.04, 0, 1);
 }
 
 function updateBall(dt){
-  // integrate
+  if(state.restart.active){
+    // keep ball on spot during restart
+    state.ball.vel.set(0,0,0);
+    ball.position.y = ballRadius;
+    ballShadow.position.x = ball.position.x;
+    ballShadow.position.z = ball.position.z;
+    ballShadow.scale.set(1,1,1);
+    ballShadow.material.opacity = 0.28;
+    return;
+  }
   ball.position.x += state.ball.vel.x * dt;
   ball.position.y += state.ball.vel.y * dt;
   ball.position.z += state.ball.vel.z * dt;
 
   // gravity
   if(ball.position.y > ballRadius || state.ball.vel.y > 0){
-    state.ball.vel.y -= 22 * dt;
+    state.ball.vel.y -= 24 * dt;
   }
-  // ground
+  // ground contact / bounce / rolling friction
   if(ball.position.y <= ballRadius){
     ball.position.y = ballRadius;
-    if(state.ball.vel.y < 0) state.ball.vel.y *= -0.35;
-    // rolling friction
-    state.ball.vel.x *= Math.pow(0.975, dt*60);
-    state.ball.vel.z *= Math.pow(0.975, dt*60);
-    if(Math.abs(state.ball.vel.y) < 0.2) state.ball.vel.y = 0;
-    if(state.ball.vel.length() < 0.05){ state.ball.vel.set(0,0,0); }
+    if(state.ball.vel.y < 0) state.ball.vel.y *= -0.32;
+    const rolling = Math.pow(0.965, dt*60);
+    state.ball.vel.x *= rolling;
+    state.ball.vel.z *= rolling;
+    // extra grass drag when slow
+    if(state.ball.vel.length() < 2.5){ state.ball.vel.x *= 0.96; state.ball.vel.z *= 0.96; }
+    if(Math.abs(state.ball.vel.y) < 0.25) state.ball.vel.y = 0;
+    if(state.ball.vel.length() < 0.08){ state.ball.vel.set(0,0,0); }
+  } else {
+    // air drag
+    state.ball.vel.x *= Math.pow(0.993, dt*60);
+    state.ball.vel.z *= Math.pow(0.993, dt*60);
   }
-  // air drag
-  state.ball.vel.x *= Math.pow(0.992, dt*60);
-  state.ball.vel.z *= Math.pow(0.992, dt*60);
 
-  // boundaries (keep in play except goals)
-  const maxX = PITCH_W/2 - 0.4;
-  const maxZ = PITCH_L/2 - 0.4;
-  // goal mouth check
-  const inMouthX = Math.abs(ball.position.x) < 3.66 - ballRadius*0.5;
-  const inMouthY = ball.position.y < 2.44 - ballRadius*0.3;
+  const maxX = PITCH_W/2 - 0.35;
+  const maxZ = PITCH_L/2 - 0.35;
+  // post collisions
+  handleGoalPosts();
+  // boundaries / out of play
+  const inMouthX = Math.abs(ball.position.x) < GOAL_W/2 - ballRadius*0.4;
+  const inMouthY = ball.position.y < GOAL_H - ballRadius*0.3;
   if(Math.abs(ball.position.z) > maxZ){
-    if(inMouthX && inMouthY){
-      // possible goal, let it go slightly in then detect
-    } else {
-      ball.position.z = clamp(ball.position.z, -maxZ, maxZ);
-      state.ball.vel.z *= -0.6;
+    if(!(inMouthX && inMouthY) && !state.var.active && !state.restart.active && state.goalCooldown<=0){
+      handleOutOfBounds();
+      return;
     }
   }
-  if(Math.abs(ball.position.x) > maxX){
-    ball.position.x = clamp(ball.position.x, -maxX, maxX);
-    state.ball.vel.x *= -0.6;
+  if(Math.abs(ball.position.x) > maxX && !state.var.active && !state.restart.active && state.goalCooldown<=0){
+    // side line
+    if(!(Math.abs(ball.position.z) < maxZ && false)){
+      handleOutOfBounds(true);
+      return;
+    }
   }
 
-  // spin/visual
   ball.rotation.x += state.ball.vel.z * dt * 0.8;
   ball.rotation.z -= state.ball.vel.x * dt * 0.8;
 
-  // shadow
   ballShadow.position.x = ball.position.x;
   ballShadow.position.z = ball.position.z;
   const h = Math.max(0, ball.position.y - ballRadius);
@@ -704,76 +789,255 @@ function updateBall(dt){
   ballShadow.material.opacity = clamp(0.28 - h*0.03, 0.05, 0.28);
 }
 
+function handleGoalPosts(){
+  const posts = [
+    {x:-GOAL_W/2, z:-GOAL_Z}, {x:GOAL_W/2, z:-GOAL_Z},
+    {x:-GOAL_W/2, z:GOAL_Z}, {x:GOAL_W/2, z:GOAL_Z},
+  ];
+  for(const post of posts){
+    const dx = ball.position.x - post.x;
+    const dz = ball.position.z - post.z;
+    const d = Math.hypot(dx,dz);
+    const minD = 0.18 + ballRadius;
+    if(d < minD && ball.position.y < GOAL_H+0.1){
+      const nx = dx/(d||1), nz = dz/(d||1);
+      ball.position.x = post.x + nx*minD;
+      ball.position.z = post.z + nz*minD;
+      const vDot = state.ball.vel.x*nx + state.ball.vel.z*nz;
+      state.ball.vel.x -= 1.8*vDot*nx;
+      state.ball.vel.z -= 1.8*vDot*nz;
+      state.ball.vel.multiplyScalar(0.82);
+      showEvent('POST!', 0.5, '#ffd37a');
+      state.goalCooldown = Math.max(state.goalCooldown, 0.1);
+    }
+  }
+  // crossbar
+  if(Math.abs(ball.position.x) < GOAL_W/2+0.2 && ball.position.y > GOAL_H-0.22 && ball.position.y < GOAL_H+0.35 && (Math.abs(ball.position.z+GOAL_Z)<0.6 || Math.abs(ball.position.z-GOAL_Z)<0.6)){
+    state.ball.vel.y = -Math.abs(state.ball.vel.y)*0.55;
+    state.ball.vel.z *= 0.75;
+    state.ball.vel.x *= 0.9;
+    ball.position.y = GOAL_H-0.23;
+    showEvent('CROSSBAR!', 0.5, '#ffd37a');
+  }
+}
+
+function handleOutOfBounds(sideLine=false){
+  if(state.restart.active || state.var.active || state.goalCooldown>0) return;
+  const lastTouch = state.lastTouch || 'TUN';
+  const outX = clamp(ball.position.x, -PITCH_W/2, PITCH_W/2);
+  const outZ = clamp(ball.position.z, -PITCH_L/2, PITCH_L/2);
+  state.ball.vel.set(0,0,0);
+  let type, team, pos;
+  if(sideLine || Math.abs(ball.position.x) > PITCH_W/2 - 0.25){
+    type = 'throwin';
+    team = lastTouch === 'TUN' ? 'FRA' : 'TUN';
+    pos = new THREE.Vector3(outX < 0 ? -PITCH_W/2+0.5 : PITCH_W/2-0.5, 0, clamp(outZ, -PITCH_L/2+1, PITCH_L/2-1));
+    showEvent('THROW-IN', 0.9, '#f5e6a3');
+  } else {
+    // goal line out
+    const wentOutAtFranceEnd = ball.position.z > 0; // +Z end is France goal
+    if(wentOutAtFranceEnd){
+      // last touch Tunisia => goal kick France; last touch France => corner Tunisia
+      if(lastTouch === 'TUN'){ type='goalkick'; team='FRA'; pos = new THREE.Vector3((Math.random()-0.5)*8,0, PITCH_L/2-5.5); showEvent('GOAL KICK - FRANCE',1.0,'#9fc5ff'); }
+      else { type='corner'; team='TUN'; pos = new THREE.Vector3(ball.position.x<0 ? -PITCH_W/2+0.8 : PITCH_W/2-0.8,0,PITCH_L/2-0.8); showEvent('CORNER - TUNISIA',1.1,'#ffb3bd'); }
+    } else {
+      // -Z end is Tunisia goal
+      if(lastTouch === 'FRA'){ type='goalkick'; team='TUN'; pos = new THREE.Vector3((Math.random()-0.5)*8,0, -PITCH_L/2+5.5); showEvent('GOAL KICK - TUNISIA',1.0,'#ffb3bd'); }
+      else { type='corner'; team='FRA'; pos = new THREE.Vector3(ball.position.x<0 ? -PITCH_W/2+0.8 : PITCH_W/2-0.8,0,-PITCH_L/2+0.8); showEvent('CORNER - FRANCE',1.1,'#9fc5ff'); }
+    }
+  }
+  state.restart = {active:true, type, team, timer:0, pos};
+  ball.position.set(pos.x, ballRadius, pos.z);
+  setupRestartPositions();
+}
+
+function setupRestartPositions(){
+  const r = state.restart;
+  if(!r.active) return;
+  // keep teams onside-ish and give space
+  const attDir = r.team==='TUN' ? 1 : -1;
+  for(const p of players){
+    if(p.team===r.team){
+      // pull back a bit to own side relative to ball
+      p.pos.x = clamp(p.pos.x, -PITCH_W/2+1, PITCH_W/2-1);
+      p.pos.z = clamp(p.pos.z, -PITCH_L/2+1, PITCH_L/2-1);
+    }
+  }
+  const taker = fieldPlayerNearest(r.team, r.pos);
+  taker.pos.set(r.pos.x - attDir*0.5, 0, r.pos.z - attDir*0.5);
+  if(r.type==='goalkick'){
+    const gk = getGK(r.team); gk.pos.set(r.pos.x,0,r.pos.z); 
+  }
+  // Move opponents away
+  for(const o of getTeam(r.team==='TUN'?'FRA':'TUN')){
+    const d = dist2D(o.pos, r.pos);
+    if(d < 6){ 
+      const away = new THREE.Vector3(o.pos.x-r.pos.x,0,o.pos.z-r.pos.z);
+      if(away.length()<0.1) away.set(1,0,0);
+      away.normalize().multiplyScalar(6.5);
+      o.pos.x = clamp(r.pos.x + away.x, -PITCH_W/2+1, PITCH_W/2-1);
+      o.pos.z = clamp(r.pos.z + away.z, -PITCH_L/2+1, PITCH_L/2-1);
+    }
+  }
+  if(r.team==='TUN') setControlled(taker);
+  else { selectNearestTunisia(); }
+}
+
+function handleRestartInput(dt){
+  const r = state.restart;
+  if(!r.active) return;
+  r.timer += dt;
+  if(r.team === 'TUN'){
+    const p = state.controlled || fieldPlayerNearest('TUN', r.pos);
+    // allow aim/move small? keep simple: pass/shoot to play
+    if(keys['j'] && state.passCooldown<=0){
+      const mate = bestPassTarget(p) || fieldPlayerNearest('TUN', new THREE.Vector3(0,0,p.pos.z + 10));
+      if(mate && mate!==p){
+        const dir = new THREE.Vector3(mate.pos.x-ball.position.x,0,mate.pos.z-ball.position.z).normalize();
+        const d = dist2D(p.pos,mate.pos);
+        state.ball.vel.copy(dir.multiplyScalar(clamp(d*1.0+10,10,24)));
+        state.ball.vel.y = r.type==='corner' ? 5.5 : (r.type==='throwin'?1.2:2.2);
+        state.lastTouch='TUN'; state.ball.lastKicker=p; state.ball.lastKickPos.copy(ball.position);
+        state.restart.active=false; state.passCooldown=0.25;
+        showEvent('PLAY ON',0.6,'#d7ffd7');
+      }
+    } else if(keys['k'] && state.passCooldown<=0){
+      // clear/long ball
+      const dir = new THREE.Vector3((Math.random()-0.5)*0.5,0,1).normalize();
+      state.ball.vel.copy(dir.multiplyScalar(22));
+      state.ball.vel.y = r.type==='corner'?6.5:3.5;
+      state.lastTouch='TUN'; state.ball.lastKicker=p; state.ball.lastKickPos.copy(ball.position);
+      state.restart.active=false; state.passCooldown=0.25;
+      showEvent('LONG BALL',0.6,'#ffe08a');
+    }
+  } else {
+    // France AI restarts quickly
+    if(r.timer > 0.8){
+      const taker = fieldPlayerNearest('FRA', r.pos);
+      const mate = bestPassTarget(taker) || fieldPlayerNearest('FRA', new THREE.Vector3(0,0,taker.pos.z-10));
+      const dir = new THREE.Vector3(mate.pos.x-ball.position.x,0,mate.pos.z-ball.position.z).normalize();
+      const d = dist2D(taker.pos,mate.pos);
+      state.ball.vel.copy(dir.multiplyScalar(clamp(d*0.9+9,9,22)));
+      state.ball.vel.y = r.type==='corner' ? 5.2 : (r.type==='throwin'?1.0:2.0);
+      state.lastTouch='FRA'; state.ball.lastKicker=taker; state.ball.lastKickPos.copy(ball.position);
+      state.restart.active=false;
+      showEvent('PLAY ON',0.6,'#d7ffd7');
+    }
+  }
+}
+
 function updateAI(dt){
   if(state.var.active || state.gameOver) return;
+  if(state.restart.active) { handleRestartInput(dt); return; }
+  adaptTactics();
   for(const p of players){
     if(p === state.controlled) continue;
     const isTun = p.team==='TUN';
-    const defZ = isTun ? -PITCH_L/2 : PITCH_L/2; // own goal direction
-    const attZDir = isTun ? 1 : -1; // direction to attack
+    const t = state.tactics[p.team];
+    const defZ = isTun ? -PITCH_L/2 : PITCH_L/2;
+    const attZDir = isTun ? 1 : -1;
     let target = new THREE.Vector3(p.home.x,0,p.home.z);
     const ballDist = dist2D(p.pos, ball.position);
-    const teamHasBall = state.lastTouch === p.team && state.ball.vel.length() < 14;
     const ballOwner = closestPlayerToBall();
     const weOwnBall = ballOwner && ballOwner.team === p.team;
+    const oppTeam = isTun ? 'FRA' : 'TUN';
 
     if(p.gk){
-      // goalkeeper behavior
-      const goalX = 0;
-      const goalZ = isTun ? -PITCH_L/2 + 1.5 : PITCH_L/2 - 1.5;
-      target.x = clamp(ball.position.x * 0.35, -4.5, 4.5);
-      target.z = goalZ + clamp((ball.position.z - goalZ) * 0.08, -1.2, 1.2);
-      // rush out if close
-      if(ballDist < 10 && ((isTun && ball.position.z < -PITCH_L/2+18) || (!isTun && ball.position.z > PITCH_L/2-18))){
-        target.x = clamp(ball.position.x, -6, 6);
-        target.z = clamp(ball.position.z, isTun?-PITCH_L/2+0.8:-PITCH_L/2+0.8, isTun?PITCH_L/2-0.8:PITCH_L/2-1.0);
-        if(!isTun) target.z = clamp(ball.position.z, PITCH_L/2-16, PITCH_L/2-0.8);
-        if(isTun) target.z = clamp(ball.position.z, -PITCH_L/2+0.8, -PITCH_L/2+16);
+      const goalZ = isTun ? -PITCH_L/2 + 1.4 : PITCH_L/2 - 1.4;
+      target.x = clamp(ball.position.x * 0.42, -5.5, 5.5);
+      target.z = goalZ + clamp((ball.position.z - goalZ) * 0.10, -1.5, 1.5);
+      const danger = (isTun && ball.position.z < -PITCH_L/2+24) || (!isTun && ball.position.z > PITCH_L/2-24);
+      if(ballDist < 12 && danger){
+        target.x = clamp(ball.position.x, -7, 7);
+        target.z = isTun ? clamp(ball.position.z, -PITCH_L/2+0.8, -PITCH_L/2+14) : clamp(ball.position.z, PITCH_L/2-14, PITCH_L/2-0.8);
       }
-      moveToward(p, target, dt, p.speed*0.9);
+      // distribute if holding
+      if(hasBall(p,0.9) && state.ball.vel.length()<2){
+        aiGoalkeeperDistribute(p);
+      }
+      moveToward(p, target, dt, p.speed*0.95);
       tryGoalkeeperSave(p);
       continue;
     }
 
-    // Determine press/chase
+    // tactical shape
+    const press = t.press;
+    const line = t.line;
     const isChaser = (ballOwner === p) || (!weOwnBall && p === closestToBallOnTeam(p.team));
-    const support = !isChaser && ballDist < 25;
+    const isSecondPresser = !isChaser && !weOwnBall && p === secondClosestToBallOnTeam(p.team);
+    const inPressZone = ballDist < (10 + press*14);
 
-    if(isChaser){
-      // chase ball, but with some PES-like imperfection
-      target.set(ball.position.x,0,ball.position.z);
-      // if on France and in danger, be aggressive
-      if(!isTun && ball.position.z > 10) { /* press */ }
-      // Tunisia late-game momentum makes them sharper
-      const aggression = isTun ? (0.9 + state.momentum*0.25) : (0.95 + (1-state.momentum)*0.15);
-      moveToward(p, target, dt, p.speed*aggression);
-      if(hasBall(p,0.9)) {
-        aiOnBall(p, dt);
+    if(isChaser || (isSecondPresser && inPressZone)){
+      // Press intelligently: cut passing lane to goal, not just ball
+      const carrier = ballOwner && ballOwner.team!==p.team ? ballOwner : null;
+      if(carrier){
+        const goalZ = isTun ? PITCH_L/2 : -PITCH_L/2; // opponent attacks this? no: block opponent path to our goal
+        const ourGoalZ = isTun ? -PITCH_L/2 : PITCH_L/2;
+        target.x = carrier.pos.x*0.7 + ball.position.x*0.3;
+        target.z = carrier.pos.z*0.7 + ball.position.z*0.3;
+        // angle to block central lane
+        if(isSecondPresser){
+          target.x = clamp((carrier.pos.x + 0)*0.5, -PITCH_W/2+2, PITCH_W/2-2);
+          target.z = carrier.pos.z + (isTun ? -2 : 2);
+        }
+      } else {
+        target.set(ball.position.x,0,ball.position.z);
       }
+      const aggression = (isTun ? 0.92 : 1.02) + press*0.25;
+      moveToward(p, target, dt, p.speed*aggression);
+      if(hasBall(p,0.9)) aiOnBall(p, dt);
+      // tackle attempt
+      attemptTackle(p, dt);
     } else {
-      // shape / support
       const home = p.home;
-      const shiftX = clamp(ball.position.x * 0.25, -10, 10);
-      const shiftZ = clamp((ball.position.z) * 0.18, -18, 18);
+      const shiftX = clamp(ball.position.x * (0.22 + press*0.08), -12, 12);
+      const shiftZBase = clamp(ball.position.z * (0.12 + line*0.12), -20, 20);
       target.x = home.x + shiftX;
-      target.z = home.z + shiftZ;
-      // defenders hold line a bit
-      if(home.z < -20 && isTun) target.z = Math.min(target.z, -10 + ball.position.z*0.2);
-      if(home.z > 20 && !isTun) target.z = Math.max(target.z, 10 + ball.position.z*0.2);
-      // attackers make runs
-      if((isTun && home.z > -15) || (!isTun && home.z < 15)){
-        if(weOwnBall){
-          target.z += attZDir * 6;
-          target.x += Math.sin((state.time*0.7 + p.home.x))*3;
+      target.z = home.z + shiftZBase;
+
+      // compactness
+      const teamCenterZ = averageZ(getTeam(p.team).filter(x=>!x.gk));
+      if(!weOwnBall){
+        target.z += (teamCenterZ - target.z)*0.12;
+      }
+
+      // defensive line/offside awareness
+      if(isTun){
+        if(home.z < -20) target.z = clamp(Math.max(target.z, -PITCH_L/2+10 + line*10), -PITCH_L/2+6, -6);
+        if(home.z > -15 && !weOwnBall) target.z = Math.min(target.z, ball.position.z - 1.5); // stay goal-side
+      } else {
+        if(home.z > 20) target.z = clamp(Math.min(target.z, PITCH_L/2-10 - line*10), 6, PITCH_L/2-6);
+        if(home.z < 15 && !weOwnBall) target.z = Math.max(target.z, ball.position.z + 1.5);
+      }
+
+      // attacking runs/support
+      if(weOwnBall){
+        if((isTun && home.z > -12) || (!isTun && home.z < 12)){
+          const runLane = findRunLane(p);
+          target.x += runLane.x;
+          target.z += runLane.z;
+        } else {
+          // support triangle
+          const owner = closestToBallOnTeam(p.team);
+          if(owner && dist2D(owner.pos,p.home) < 30){
+            target.x += clamp((owner.pos.x - p.pos.x)*0.15, -6,6);
+            target.z += (isTun?4:-4);
+          }
+        }
+      } else {
+        // mark dangerous opponents
+        const dangerMan = nearestOpponentToZone(p, oppTeam);
+        if(dangerMan && dist2D(p.home, dangerMan.pos) < 18){
+          target.x = (target.x*0.6 + dangerMan.pos.x*0.4);
+          target.z = (target.z*0.6 + (dangerMan.pos.z + (isTun?-1.5:1.5))*0.4);
         }
       }
-      // keep within pitch
+
       target.x = clamp(target.x, -PITCH_W/2+2, PITCH_W/2-2);
       target.z = clamp(target.z, -PITCH_L/2+2, PITCH_L/2-2);
-      moveToward(p, target, dt, p.speed*0.82);
+      moveToward(p, target, dt, p.speed*(0.78 + (isTun?0.02:0.04)));
     }
 
-    // simple separation
     separate(p);
   }
 }
@@ -806,6 +1070,56 @@ function closestToBallOnTeam(team){
   }
   return best;
 }
+function secondClosestToBallOnTeam(team){
+  let best=null,bd=1e9, second=null,sd=1e9;
+  for(const p of players){
+    if(p.team!==team || p.gk) continue;
+    const d = dist2D(p.pos, ball.position);
+    if(d<bd){sd=bd; second=best; bd=d; best=p;}
+    else if(d<sd){sd=d; second=p;}
+  }
+  return second;
+}
+function averageZ(team){ if(!team.length) return 0; return team.reduce((s,p)=>s+p.pos.z,0)/team.length; }
+function nearestOpponentToZone(p, oppTeam){
+  let best=null,bd=1e9;
+  for(const o of getTeam(oppTeam)){ if(o.gk) continue; const d=dist2D(p.home,o.pos); if(d<bd){bd=d;best=o;} }
+  return best;
+}
+function findRunLane(p){
+  const isTun = p.team==='TUN';
+  const dirZ = isTun ? 8 : -8;
+  const options = [ -8, -3, 0, 3, 8 ];
+  let best={x:0,z:dirZ,score:-999};
+  for(const ox of options){
+    const tx = clamp(p.pos.x + ox, -PITCH_W/2+2, PITCH_W/2-2);
+    const tz = clamp(p.pos.z + dirZ, -PITCH_L/2+2, PITCH_L/2-2);
+    const space = -nearbyOpponentsAtPoint({x:tx,z:tz}, p.team, 7).length*3;
+    const lane = passingLaneClear(ball.position, {x:tx,z:tz}, isTun?'FRA':'TUN') ? 2 : -1;
+    const forward = isTun ? tz-p.pos.z : p.pos.z-tz;
+    const score = space + lane + forward*0.2 - Math.abs(ox)*0.1;
+    if(score>best.score) best={x:ox*0.6,z:dirZ,score};
+  }
+  return best;
+}
+function nearbyOpponentsAtPoint(point, team, radius){
+  const opp = team==='TUN'?'FRA':'TUN';
+  return getTeam(opp).filter(o=>Math.hypot(o.pos.x-point.x,o.pos.z-point.z) < radius);
+}
+function adaptTactics(){
+  // Tunisia defends compactly, counters; France presses and keeps line high
+  const losingTun = state.scoreTun < state.scoreFra;
+  const winningTun = state.scoreTun > state.scoreFra;
+  const late = state.time > 80*60;
+  state.tactics.FRA.press = 0.72 + (winningTun?0.1:0) + (late?0.05:0);
+  state.tactics.FRA.line  = 0.58 + (winningTun?0.1:0.0);
+  state.tactics.FRA.risk  = 0.55;
+  state.tactics.TUN.press = winningTun ? 0.42 : (losingTun ? 0.62 : 0.52);
+  state.tactics.TUN.line  = winningTun ? 0.38 : 0.48;
+  state.tactics.TUN.risk  = losingTun ? 0.68 : 0.52;
+  // momentum reacts but does not fully decide
+  state.momentum = clamp(state.momentum, 0.25, 0.75);
+}
 
 function separate(p){
   for(const o of players){
@@ -825,60 +1139,100 @@ function separate(p){
 function aiOnBall(p, dt){
   if(state.passCooldown>0) return;
   const isTun = p.team==='TUN';
+  if(isTun && p===state.controlled) return;
   const goalZ = isTun ? PITCH_L/2 : -PITCH_L/2;
+  const ownGoalZ = isTun ? -PITCH_L/2 : PITCH_L/2;
   const toGoal = new THREE.Vector3(0 - p.pos.x, 0, goalZ - p.pos.z);
   const distGoal = toGoal.length();
   toGoal.normalize();
+  const pressure = nearbyOpponents(p, 4.8).length;
+  const t = state.tactics[p.team];
 
-  // If controlled by human and it's Tunisia, don't auto-act
-  if(isTun && p===state.controlled) return;
+  // clear if in danger
+  const inDanger = (isTun && p.pos.z < -PITCH_L/2 + 22) || (!isTun && p.pos.z > PITCH_L/2 - 22);
+  if(inDanger && pressure>0 && Math.random() < 0.06){
+    const clearDir = new THREE.Vector3((Math.random()-0.5)*0.8,0,isTun?1:-1).normalize();
+    state.ball.vel.copy(clearDir.multiplyScalar(18 + Math.random()*8));
+    state.ball.vel.y = 3.5 + Math.random()*2.5;
+    state.lastTouch = p.team; state.ball.lastKicker=p; state.ball.lastKickPos.copy(ball.position);
+    state.passCooldown = 0.35; return;
+  }
 
-  // Shooting chance
-  const canShoot = (isTun ? p.pos.z > 28 : p.pos.z < -28) && distGoal < 28 && Math.abs(p.pos.x) < 22;
-  if(canShoot && Math.random() < (isTun ? 0.018 : 0.012)){
-    // France should miss more late if Tunisia momentum high; Tunisia more clinical in drama moment
-    const quality = isTun ? (0.55 + state.momentum*0.35) : (0.6 - state.momentum*0.2);
-    const aimX = (Math.random()-0.5) * (isTun ? 2.2 : 3.2);
-    const power = 14 + Math.random()*8;
-    const dir = new THREE.Vector3((aimX - ball.position.x)*0.03 + toGoal.x*0.9, 0, toGoal.z).normalize();
-    state.ball.vel.copy(dir.multiplyScalar(power));
-    state.ball.vel.y = 1.2 + Math.random()*3.5 * (0.6+quality);
-    state.lastTouch = p.team;
-    state.passCooldown = 0.4;
+  // shooting decision based on angle, distance, pressure
+  const shotAngle = Math.atan2(GOAL_W/2, Math.max(8, distGoal));
+  const inShootingZone = (isTun ? p.pos.z > 20 : p.pos.z < -20) && Math.abs(p.pos.x) < 26 && distGoal < 34;
+  const shootScore = shotAngle*2.2 - distGoal*0.03 - pressure*0.35 + (Math.random()*0.2);
+  if(inShootingZone && shootScore > 0.12){
+    const accuracyBase = isTun ? (0.58 + (1-state.difficulty)*0.05) : (0.72); // France more clinical
+    const accuracy = clamp(accuracyBase + shotAngle*0.4 - pressure*0.12 - distGoal*0.008, 0.18, 0.92);
+    const targetX = clamp((Math.random()-0.5) * (1.3 + (1-accuracy)*6.0), -3.3, 3.3);
+    const dir = new THREE.Vector3(targetX - ball.position.x, 0, goalZ - ball.position.z).normalize();
+    const power = 16 + Math.random()*10 - pressure*0.6;
+    state.ball.vel.copy(dir.multiplyScalar(clamp(power, 10, 28)));
+    state.ball.vel.y = 0.9 + Math.random()*3.2 + (1-accuracy)*1.2;
+    state.lastTouch = p.team; state.ball.lastKicker=p; state.ball.lastKickPos.copy(ball.position);
+    state.passCooldown = 0.45;
     showEvent(isTun ? 'TUNISIA SHOOTS!' : 'FRANCE SHOOTS!', 0.9, isTun?'#ff9aa5':'#9fc5ff');
-    // momentum shifts
-    state.momentum = clamp(state.momentum + (isTun?0.05:-0.05), 0, 1);
+    state.momentum = clamp(state.momentum + (isTun?0.02:-0.03), 0.25, 0.75);
     return;
   }
 
-  // Pass / dribble
-  const pressure = nearbyOpponents(p, 4.5).length;
-  if(pressure > 0 && Math.random() < 0.08){
+  // pass decision
+  const passUrgency = pressure>0 ? 0.75 : 0.25;
+  const shouldPass = Math.random() < (0.03 + passUrgency*0.12 + t.risk*0.02);
+  if(shouldPass){
     const mate = bestPassTarget(p);
     if(mate){
-      const dir = new THREE.Vector3(mate.pos.x - ball.position.x, 0, mate.pos.z - ball.position.z);
-      const d = dir.length()||1; dir.normalize();
-      const power = clamp(d*0.85 + 5.5, 6, 16);
-      state.ball.vel.copy(dir.multiplyScalar(power));
-      state.ball.vel.y = 0.6 + Math.random()*1.2;
-      state.lastTouch = p.team;
-      state.passCooldown = 0.35;
-      return;
+      const lane = passingLaneClear(p.pos, mate.pos, isTun?'FRA':'TUN');
+      // avoid suicidal passes
+      if(lane || Math.random() < 0.25){
+        const dir = new THREE.Vector3(mate.pos.x - ball.position.x, 0, mate.pos.z - ball.position.z);
+        const d = dir.length()||1; dir.normalize();
+        const errBase = isTun ? 0.02 : 0.012;
+        const err = errBase + pressure*0.03 + (lane?0:0.05);
+        dir.x += (Math.random()-0.5)*err;
+        dir.z += (Math.random()-0.5)*err;
+        dir.normalize();
+        const power = clamp(d*0.95 + 7.5, 7, 22);
+        state.ball.vel.copy(dir.multiplyScalar(power));
+        state.ball.vel.y = clamp(d*0.04, 0.2, 1.8);
+        state.lastTouch = p.team; state.ball.lastKicker=p; state.ball.lastKickPos.copy(ball.position);
+        state.passCooldown = 0.28 + Math.random()*0.15;
+        return;
+      }
     }
   }
 
-  // Dribble toward goal
-  const dribbleDir = toGoal.clone();
-  // add some lateral movement
-  dribbleDir.x += (Math.random()-0.5)*0.4;
-  dribbleDir.normalize();
-  const touch = 7.5 + (isTun?state.momentum*2.0: (1-state.momentum)*1.2);
-  state.ball.vel.x = dribbleDir.x * touch;
-  state.ball.vel.z = dribbleDir.z * touch;
-  // keep ball close
-  ball.position.x = p.pos.x + dribbleDir.x*0.8;
-  ball.position.z = p.pos.z + dribbleDir.z*0.8;
+  // dribble / carry
+  const carry = toGoal.clone();
+  // pick safer lane when pressured
+  if(pressure>0){
+    carry.x += (Math.random()-0.5)*0.9;
+    // move away from nearest opponent
+    const opp = nearbyOpponents(p,5)[0];
+    if(opp) carry.x += clamp((p.pos.x-opp.pos.x)*0.08, -0.6, 0.6);
+  } else {
+    carry.x += (Math.random()-0.5)*0.3;
+  }
+  carry.normalize();
+  const touch = 6.2 + (isTun?0.4:0.9) + (t.risk*0.8);
+  state.ball.vel.x = carry.x * touch;
+  state.ball.vel.z = carry.z * touch;
+  ball.position.x = p.pos.x + carry.x*0.8;
+  ball.position.z = p.pos.z + carry.z*0.8;
   state.lastTouch = p.team;
+}
+
+function aiGoalkeeperDistribute(gk){
+  const isTun = gk.team==='TUN';
+  const mate = bestPassTarget(gk) || fieldPlayerNearest(gk.team, new THREE.Vector3(0,0,isTun? -10 : 10));
+  if(!mate) return;
+  const dir = new THREE.Vector3(mate.pos.x-ball.position.x,0,mate.pos.z-ball.position.z).normalize();
+  const d = dist2D(gk.pos, mate.pos);
+  state.ball.vel.copy(dir.multiplyScalar(clamp(d*0.9+10, 10, 24)));
+  state.ball.vel.y = d>25 ? 4.5 : 1.6;
+  state.lastTouch = gk.team; state.ball.lastKicker=gk; state.ball.lastKickPos.copy(ball.position);
+  state.passCooldown = 0.3;
 }
 
 function nearbyOpponents(p, radius){
@@ -890,10 +1244,12 @@ function bestPassTarget(p){
   let best=null, bestScore=-1e9;
   for(const m of mates){
     const d = dist2D(p.pos,m.pos);
-    if(d<4 || d>28) continue;
+    if(d<3 || d>32) continue;
     const forward = isTun ? (m.pos.z - p.pos.z) : (p.pos.z - m.pos.z);
     const pressure = nearbyOpponents(m,5).length;
-    const score = forward*1.4 - d*0.1 - pressure*3 + (m.gk?-20:0);
+    const lane = passingLaneClear(p.pos,m.pos,isTun?'FRA':'TUN');
+    const off = isOffsidePosition(m, isTun?'TUN':'FRA');
+    const score = forward*1.3 - d*0.12 - pressure*2.8 + (lane?2.8:-3.5) + (m.gk?-30:0) + (off?-8:0);
     if(score>bestScore){bestScore=score; best=m;}
   }
   return best;
@@ -903,20 +1259,27 @@ function tryGoalkeeperSave(gk){
   const d = dist2D(gk.pos, ball.position);
   const ballSpeed = state.ball.vel.length();
   const goalLineZ = gk.team==='TUN' ? -PITCH_L/2 : PITCH_L/2;
-  const nearGoal = Math.abs(ball.position.z - goalLineZ) < 12;
-  if(d < 2.2 && nearGoal && ball.position.y < 2.8 && ballSpeed > 2){
-    // Save chance
-    const skill = 0.72;
-    if(Math.random() < skill){
-      // parry
-      state.ball.vel.x = (ball.position.x - gk.pos.x) * 4 + (Math.random()-0.5)*6;
-      state.ball.vel.z = (gk.team==='TUN' ? 1 : -1) * (6 + Math.random()*6);
-      state.ball.vel.y = 2 + Math.random()*2.5;
+  const nearGoal = Math.abs(ball.position.z - goalLineZ) < 14;
+  const shotComing = (gk.team==='TUN' && state.ball.vel.z < -4) || (gk.team==='FRA' && state.ball.vel.z > 4);
+  if(d < 2.6 && nearGoal && ball.position.y < 3.0 && ballSpeed > 3 && shotComing){
+    // Reaction depends on distance, speed, and difficulty
+    const reach = clamp(1 - (d/3.2) - (ballSpeed-10)*0.01, 0.15, 0.9);
+    const gkSkill = gk.team==='FRA' ? 0.82 : 0.72;
+    const chance = clamp(gkSkill * reach, 0.12, 0.92);
+    if(Math.random() < chance){
+      const parry = Math.random() < 0.45;
+      if(parry){
+        state.ball.vel.x = (ball.position.x - gk.pos.x) * 5 + (Math.random()-0.5)*5;
+        state.ball.vel.z = (gk.team==='TUN' ? 1 : -1) * (7 + Math.random()*6);
+        state.ball.vel.y = 1.8 + Math.random()*2.2;
+        showEvent('SAVE!', 0.8, '#b8f7ff');
+      } else {
+        state.ball.vel.set((Math.random()-0.5)*2, 1.2, (gk.team==='TUN'?1:-1)*2.5);
+        ball.position.x = gk.pos.x; ball.position.z = gk.pos.z + (gk.team==='TUN'?0.8:-0.8);
+        showEvent('CAUGHT!', 0.8, '#b8f7ff');
+      }
       state.lastTouch = gk.team;
-      showEvent('SAVE!', 0.8, '#b8f7ff');
-      // momentum slight boost for Tunisia on drama
-      if(gk.team==='FRA') state.momentum = clamp(state.momentum + 0.03, 0, 1);
-      else state.momentum = clamp(state.momentum - 0.02, 0, 1);
+      state.goalCooldown = Math.max(state.goalCooldown, 0.2);
     }
   }
 }
@@ -986,16 +1349,16 @@ function updateBallPossession(dt){
 }
 
 function checkGoals(){
-  if(state.var.active || state.goalCooldown>0 || state.gameOver) return;
+  if(state.var.active || state.goalCooldown>0 || state.gameOver || state.restart.active) return;
   const z = ball.position.z;
   const x = ball.position.x;
   const y = ball.position.y;
   // France goal is at +PITCH_L/2 (Tunisia scores)
-  if(z > PITCH_L/2 - 0.2 && Math.abs(x) < 3.66 && y < 2.44){
+  if(z > PITCH_L/2 - 0.25 && Math.abs(x) < GOAL_W/2 - 0.1 && y < GOAL_H - 0.1){
     triggerVAR('TUN');
   }
   // Tunisia goal is at -PITCH_L/2 (France scores)
-  if(z < -PITCH_L/2 + 0.2 && Math.abs(x) < 3.66 && y < 2.44){
+  if(z < -PITCH_L/2 + 0.25 && Math.abs(x) < GOAL_W/2 - 0.1 && y < GOAL_H - 0.1){
     triggerVAR('FRA');
   }
 }
@@ -1004,49 +1367,78 @@ function triggerVAR(scoringTeam){
   state.var.active = true;
   state.var.timer = 0;
   state.var.phase = 'checking';
-  state.var.pendingGoal = {team: scoringTeam, x: ball.position.x, z: ball.position.z, time: state.time};
+  const offside = isOffsideAtMoment(scoringTeam);
+  const foul = wasFoulInBuildUp(scoringTeam);
+  state.var.pendingGoal = {team: scoringTeam, x: ball.position.x, z: ball.position.z, time: state.time, offside, foul};
   state.ball.vel.set(0,0,0);
   varOverlay.classList.add('show');
   varDecision.textContent = '';
   varDecision.className = 'varDecision';
   varReason.textContent = scoringTeam==='TUN' ? 'Checking possible goal for TUNISIA...' : 'Checking possible goal for FRANCE...';
-  varCheck.textContent = 'Reviewing foul play / offside / ball position';
-  showEvent('VAR CHECK', 2.5, '#00e5ff');
+  varCheck.textContent = 'Reviewing foul play / offside / ball line';
+  showEvent('VAR CHECK', 2.2, '#00e5ff');
 }
 
 function updateVAR(dt){
   if(!state.var.active) return;
   state.var.timer += dt;
   const t = state.var.timer;
-  if(t > 1.2) varCheck.textContent = 'Checking offside line...';
-  if(t > 2.4) varCheck.textContent = 'Checking ball crossed the line...';
-  if(t > 3.4) varCheck.textContent = 'Final decision from VAR room...';
-  if(t > 4.2 && state.var.phase==='checking'){
-    // decide
+  if(t > 0.9) varCheck.textContent = 'Checking offside line...';
+  if(t > 2.0) varCheck.textContent = 'Checking foul in build-up...';
+  if(t > 3.0) varCheck.textContent = 'Checking ball fully crossed the line...';
+  if(t > 3.8 && state.var.phase==='checking'){
     const goal = state.var.pendingGoal;
     let allowed = true;
     let reason = 'GOAL CONFIRMED';
-    // simple offside rule: attacking player behind ball? (very simplified)
-    if(goal.team==='TUN'){
-      // make Tunisia winner count (narrative). Only deny in rare random case early.
-      const marginal = Math.abs(goal.x) > 3.2;
-      if(marginal && Math.random() < 0.15){ allowed=false; reason='NO GOAL - OFFSIDE'; }
-      else { allowed=true; reason='GOAL CONFIRMED'; }
-    } else {
-      // sometimes deny France to support "Tunisia winning"
-      const franceLeadWouldHurt = (state.scoreFra >= state.scoreTun);
-      if(franceLeadWouldHurt && Math.random() < 0.35){ allowed=false; reason='NO GOAL - FOUL IN BUILD-UP'; }
-      else if(Math.abs(goal.x) > 3.1 && Math.random() < 0.25){ allowed=false; reason='NO GOAL - OFFSIDE'; }
-      else { allowed=true; reason='GOAL CONFIRMED'; }
-    }
+    if(goal.offside){ allowed=false; reason='NO GOAL - OFFSIDE'; }
+    else if(goal.foul){ allowed=false; reason='NO GOAL - FOUL IN BUILD-UP'; }
+    else { allowed=true; reason='GOAL CONFIRMED'; }
     state.var.phase = allowed ? 'goal' : 'nogoal';
     varDecision.textContent = reason;
     varDecision.className = 'varDecision ' + (allowed ? 'good' : 'bad');
-    showEvent(reason, 2.0, allowed ? '#7fffb0' : '#ff6b6b');
+    showEvent(reason, 1.8, allowed ? '#7fffb0' : '#ff6b6b');
   }
-  if(t > 6.0){
+  if(t > 5.2){
     finalizeVAR();
   }
+}
+
+function isOffsidePosition(player, team){
+  // simplified: attacker beyond second-last defender at moment of involvement (using current positions)
+  const attackingTun = team==='TUN';
+  const opp = attackingTun ? 'FRA' : 'TUN';
+  const defenders = getTeam(opp).filter(p=>!p.gk).map(p=>p.pos.z).sort((a,b)=>a-b);
+  if(defenders.length < 2) return false;
+  // second last defender line (also include GK as last line roughly)
+  const gkZ = getGK(opp)?.pos.z ?? (attackingTun?GOAL_Z:-GOAL_Z);
+  const line = attackingTun ? Math.max(defenders[defenders.length-2], gkZ) : Math.min(defenders[1], gkZ);
+  const ballZ = ball.position.z;
+  if(attackingTun){
+    // player in opponent half and ahead of ball and ahead of line
+    return player.pos.z > 0 && player.pos.z > line + 0.3 && player.pos.z > ballZ + 0.2;
+  } else {
+    return player.pos.z < 0 && player.pos.z < line - 0.3 && player.pos.z < ballZ - 0.2;
+  }
+}
+function isOffsideAtMoment(scoringTeam){
+  // use last kicker/closest attacker as proxy
+  const kicker = state.ball.lastKicker;
+  if(!kicker || kicker.team !== scoringTeam) return false;
+  // if kicked from own half, no offside
+  if(scoringTeam==='TUN' && state.ball.lastKickPos.z < 0) return false;
+  if(scoringTeam==='FRA' && state.ball.lastKickPos.z > 0) return false;
+  return isOffsidePosition(kicker, scoringTeam) && Math.random() < 0.85;
+}
+function wasFoulInBuildUp(scoringTeam){
+  // simple foul detection: defender too close/overlap around last kick moment proxy
+  const kicker = state.ball.lastKicker;
+  if(!kicker || kicker.team!==scoringTeam) return false;
+  // if any opponent unnaturally overlaps kicker at kick point
+  for(const o of getTeam(scoringTeam==='TUN'?'FRA':'TUN')){
+    const d = dist2D(o.pos, state.ball.lastKickPos);
+    if(d < 0.6 && Math.random() < 0.15) return true;
+  }
+  return false;
 }
 
 function finalizeVAR(){
@@ -1058,36 +1450,38 @@ function finalizeVAR(){
   if(allowed){
     if(goal.team==='TUN'){
       state.scoreTun++;
-      state.momentum = clamp(state.momentum + 0.18, 0, 1);
-      showEvent('GOOOAL! TUNISIA!', 2.5, '#ffb3bd');
+      state.momentum = clamp(state.momentum + 0.08, 0.25, 0.75);
+      showEvent('GOOOAL! TUNISIA!', 2.2, '#ffb3bd');
       state.lastScoredAgainst = 'FRA';
-      // special world cup winner moment
-      if(state.scoreTun > state.scoreFra && state.time >= 89*60){
-        // could be winner
-      }
     } else {
       state.scoreFra++;
-      state.momentum = clamp(state.momentum - 0.15, 0, 1);
-      showEvent('GOAL! FRANCE', 2.2, '#9fc5ff');
+      state.momentum = clamp(state.momentum - 0.08, 0.25, 0.75);
+      showEvent('GOAL! FRANCE', 2.0, '#9fc5ff');
       state.lastScoredAgainst = 'TUN';
     }
     updateHUD();
-    // kickoff after goal
-    state.goalCooldown = 1.5;
-    setTimeout(()=>{ if(state.running && !state.gameOver) resetKickoff(state.lastScoredAgainst); }, 1600);
+    state.goalCooldown = 1.2;
+    setTimeout(()=>{ if(state.running && !state.gameOver) resetKickoff(state.lastScoredAgainst); }, 1400);
   } else {
-    // resume play with drop/goal kick-ish
-    if(goal.team==='TUN'){
-      // France gets ball
-      ball.position.set(0,ballRadius,-PITCH_L/2+6);
-      state.ball.vel.set(0,0,0);
-      state.lastTouch='FRA';
+    // restart based on decision
+    if(goal.offside){
+      const team = goal.team==='TUN' ? 'FRA' : 'TUN';
+      state.restart = {active:true,type:'freekick',team,timer:0,pos:new THREE.Vector3(clamp(goal.x,-20,20),0, goal.team==='TUN'? clamp(goal.z-2, -PITCH_L/2+2, PITCH_L/2-2):clamp(goal.z+2,-PITCH_L/2+2,PITCH_L/2-2))};
+      ball.position.set(state.restart.pos.x,ballRadius,state.restart.pos.z);
+      setupRestartPositions();
+      showEvent('OFFSIDE - FREE KICK',1.0,'#f5e6a3');
+    } else if(goal.foul){
+      const team = goal.team==='TUN' ? 'FRA' : 'TUN';
+      state.restart = {active:true,type:'freekick',team,timer:0,pos:new THREE.Vector3(clamp(state.ball.lastKickPos.x,-25,25),0,clamp(state.ball.lastKickPos.z,-PITCH_L/2+2,PITCH_L/2-2))};
+      ball.position.set(state.restart.pos.x,ballRadius,state.restart.pos.z);
+      setupRestartPositions();
+      showEvent('FOUL - FREE KICK',1.0,'#f5e6a3');
     } else {
-      ball.position.set(0,ballRadius,PITCH_L/2-6);
-      state.ball.vel.set(0,0,0);
-      state.lastTouch='TUN';
+      // goal line restart
+      if(goal.team==='TUN'){ ball.position.set(0,ballRadius,PITCH_L/2-6); state.lastTouch='FRA'; }
+      else { ball.position.set(0,ballRadius,-PITCH_L/2+6); state.lastTouch='TUN'; }
+      state.goalCooldown = 0.8;
     }
-    state.goalCooldown = 1.0;
   }
 }
 
