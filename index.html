@@ -827,6 +827,8 @@ function attemptTackle(p, dt){
       foulPos.x = clamp(foulPos.x, -PITCH_W/2+2, PITCH_W/2-2);
       foulPos.z = clamp(foulPos.z, -PITCH_L/2+2, PITCH_L/2-2);
       state.restart = {active:true,type:'freekick',team:carrier.team,timer:0,pos:foulPos};
+      state.passCooldown = 0;
+      state.goalCooldown = 0.2;
       ball.position.set(foulPos.x, ballRadius, foulPos.z);
       setupRestartPositions();
       showEvent('FOUL',1.0,'#ffcc88');
